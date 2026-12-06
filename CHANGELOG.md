@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.4](https://github.com/roquerodrigo/ha-enel-sp/compare/v1.1.3...v1.1.4) (2026-12-06)
+
+### Correções
+
+- As contas novas passam a aparecer sem que o cliente precise abrir o portal; antes, os sensores ficavam presos na última conta vista no portal. ([#40](https://github.com/roquerodrigo/ha-enel-sp/pull/40))
+- A conta com situação "Em Compensação" passa a aparecer como "Paga" em vez de "Desconhecida" e deixa de entrar no valor e na quantidade de contas em aberto. ([#40](https://github.com/roquerodrigo/ha-enel-sp/pull/40))
+
 ## [1.1.3](https://github.com/roquerodrigo/ha-enel-sp/compare/v1.1.2...v1.1.3) (2026-11-26)
 
 ### Correções
