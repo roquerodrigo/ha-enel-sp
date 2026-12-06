@@ -412,7 +412,26 @@ class EnelSpApiClient:
     async def _async_fetch_bills(
         self, installation: EnelSpInstallation
     ) -> tuple[EnelSpBill, ...]:
-        """Chama o serviço de histórico de consumo para uma instalação."""
+        """
+        Chama o serviço de histórico de consumo para uma instalação.
+
+        O ``usagehistory`` só lê uma tabela que o SAP reconstrói quando o
+        ``showBills`` é chamado, como faz a tela de contas do portal. Sem essa
+        chamada antes, o histórico para no dia em que o cliente abriu o portal pela
+        última vez e as contas novas nunca aparecem.
+        """
+        await self._async_call_service(
+            gateway="portalSPUri",
+            path="showBills",
+            functionality="showbills",
+            request_body={
+                "I_COD_SERV": "AF",
+                "I_SSO_GUID": "",
+                "I_ANLAGE": installation.number,
+                **_installation_keys(installation),
+            },
+            what="the bills",
+        )
         body = await self._async_call_service(
             gateway="portalSPUri",
             path="usagehistory",
