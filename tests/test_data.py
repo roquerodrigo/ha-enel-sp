@@ -51,6 +51,7 @@ def test_bill_period_start_is_the_first_day_of_the_month():
     [
         ("Paga", EnelSpBillStatus.PAID),
         ("PAGA", EnelSpBillStatus.PAID),
+        ("Em Compensação", EnelSpBillStatus.PAID),
         ("Em aberto", EnelSpBillStatus.OPEN),
         ("Pendente", EnelSpBillStatus.OPEN),
         ("Vencida", EnelSpBillStatus.OVERDUE),

@@ -7,7 +7,7 @@ from datetime import date
 
 from .bill_status import EnelSpBillStatus
 
-_PAID_MARKERS = ("pag",)
+_PAID_MARKERS = ("pag", "compens")
 _OVERDUE_MARKERS = ("venc", "atras")
 _OPEN_MARKERS = ("abert", "pend", "emit")
 
@@ -48,7 +48,9 @@ class EnelSpBill:
 
         O portal retorna rótulos em português como ``Paga``; casar pelos radicais das
         palavras mantém o mapeamento tolerante a variantes como ``Em aberto`` ou
-        ``Vencida``, enquanto qualquer texto desconhecido cai em ``UNKNOWN``.
+        ``Vencida``, enquanto qualquer texto desconhecido cai em ``UNKNOWN``. Uma conta
+        ``Em Compensação`` já foi paga e só aguarda a compensação bancária, então
+        conta como paga.
         """
         text = self.status_text.casefold()
         if any(marker in text for marker in _PAID_MARKERS):
