@@ -39,6 +39,7 @@ SAML_FORM_ACTION = f"{PORTAL_BASE_URL}/pt-saopaulo/login.html"
 CURRENT_USER_URL = f"{PORTAL_BASE_URL}/bin/enel-br/pt-saopaulo/currentuser"
 ENVIRONMENT_URL = f"{PORTAL_BASE_URL}/bin/enel-br/pt-saopaulo/environment"
 SERVICES_URL = "https://exp-portalsp-pro.example.cloudhub.io/api"
+SHOW_BILLS_URL = f"{SERVICES_URL}/showBills"
 USAGE_HISTORY_URL = f"{SERVICES_URL}/usagehistory"
 WEB_SERVICES_URL = "https://exp-portalweb-pro.example.cloudhub.io/api"
 COMPOSITION_URL = f"{WEB_SERVICES_URL}/validatecomposicaofatura"
@@ -122,6 +123,12 @@ def _history_row(period: str, amount: float, consumption: float, reading: float)
     }
 
 
+SHOW_BILLS = {
+    "Header": {"IdPeticion": "x"},
+    "Body": {"E_RESULT": "", "E_MSG": "", "ET_FATURAS": []},
+}
+
+
 USAGE_HISTORY = {
     "Header": {"IdPeticion": "x"},
     "Body": {
@@ -192,6 +199,7 @@ class FakeEnel:
         self.idp_session = idp_session
         self.saml_page = saml_page
         self.usage_history = usage_history or USAGE_HISTORY
+        self.show_bills = SHOW_BILLS
         self.bill_composition = BILL_COMPOSITION
         self.current_user = CURRENT_USER if current_user is None else current_user
         self.portal_session = False
@@ -203,6 +211,7 @@ class FakeEnel:
             ACS_URL: self._acs,
             CURRENT_USER_URL: self._current_user,
             ENVIRONMENT_URL: self._environment,
+            SHOW_BILLS_URL: self._show_bills,
             USAGE_HISTORY_URL: self._usage_history,
             COMPOSITION_URL: self._bill_composition,
         }
@@ -235,6 +244,12 @@ class FakeEnel:
 
     def _environment(self, url):
         return _response(ENVIRONMENT_PAGE, url)
+
+    def _show_bills(self, url):
+        if not self.token_valid:
+            self.token_valid = True
+            return _response("", url, status=401)
+        return _response(json_dumps(self.show_bills), url)
 
     def _usage_history(self, url):
         if not self.token_valid:
@@ -498,6 +513,31 @@ async def test_get_bills_sends_the_installation_keys():
     assert body["Body"]["I_PARTNER"] == "0012345678"
     assert body["Body"]["I_VERTRAG"] == "0098765432"
     assert body["Body"]["I_VKONT"] == "123456789012"
+
+
+async def test_get_bills_rebuilds_the_history_before_reading_it():
+    fake = FakeEnel()
+    await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
+    services_urls = [
+        call.url for call in fake.calls if call.url.startswith(SERVICES_URL)
+    ]
+    assert services_urls == [SHOW_BILLS_URL, USAGE_HISTORY_URL]
+    body = fake.calls_to(SHOW_BILLS_URL)[0].json
+    assert body["Header"]["Funcionalidad"] == "showbills"
+    assert body["Body"]["I_COD_SERV"] == "AF"
+    assert body["Body"]["I_ANLAGE"] == "0123456789"
+    assert body["Body"]["I_PARTNER"] == "0012345678"
+    assert body["Body"]["I_VERTRAG"] == "0098765432"
+    assert body["Body"]["I_VKONT"] == "123456789012"
+
+
+async def test_get_bills_reports_bills_service_errors():
+    show_bills = {"Body": {"E_RESULT": "E", "E_MSG": "Falha ao listar as contas"}}
+    fake = FakeEnel()
+    fake.show_bills = show_bills
+    with pytest.raises(EnelSpApiClientError, match="Falha ao listar as contas"):
+        await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
+    assert fake.calls_to(USAGE_HISTORY_URL) == []
 
 
 async def test_get_bills_authenticates_the_services_call():
