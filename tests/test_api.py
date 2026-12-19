@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import json
 import socket
+import time
 from datetime import date
 from typing import NamedTuple
 from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
+from yarl import URL
 
 from custom_components.enel_sp.api import (
     EnelSpApiClient,
@@ -16,8 +20,9 @@ from custom_components.enel_sp.api import (
 )
 from custom_components.enel_sp.const import (
     ACCOUNTS_BASE_URL,
-    PORTAL_BASE_URL,
-    SAML_SERVICE_PROVIDER,
+    APP_REDIRECT_URI,
+    IDENTITY_GATEWAY_URL,
+    SERVICES_BASE_URL,
 )
 from custom_components.enel_sp.data import EnelSpBillStatus, EnelSpTariffFlag
 from custom_components.enel_sp.exceptions import (
@@ -28,80 +33,81 @@ from custom_components.enel_sp.exceptions import (
 
 from .conftest import ACTIVE_INSTALLATION
 
-SAMLSSO_URL = f"{ACCOUNTS_BASE_URL}/samlsso?spEntityID={SAML_SERVICE_PROVIDER}"
+AUTHORIZE_URL = f"{ACCOUNTS_BASE_URL}/oauth2/authorize"
+LOGIN_PAGE_URL = f"{ACCOUNTS_BASE_URL}/authenticationendpoint/login.do"
 COMMONAUTH_URL = f"{ACCOUNTS_BASE_URL}/commonauth"
-LOGIN_PAGE_URL = f"{PORTAL_BASE_URL}/pt-saopaulo/login.html?sessionDataKey=key-123"
-FAILED_LOGIN_URL = (
-    f"{LOGIN_PAGE_URL}&authFailure=true&authFailureMsg=login.fail.message"
-)
-ACS_URL = f"{PORTAL_BASE_URL}/pt-saopaulo/saml_login"
-SAML_FORM_ACTION = f"{PORTAL_BASE_URL}/pt-saopaulo/login.html"
-CURRENT_USER_URL = f"{PORTAL_BASE_URL}/bin/enel-br/pt-saopaulo/currentuser"
-ENVIRONMENT_URL = f"{PORTAL_BASE_URL}/bin/enel-br/pt-saopaulo/environment"
-SERVICES_URL = "https://exp-portalsp-pro.example.cloudhub.io/api"
+TENANT_AUTHORIZE_URL = f"{ACCOUNTS_BASE_URL}/t/carbon.super/oauth2/authorize"
+TOKEN_URL = f"{IDENTITY_GATEWAY_URL}/tokenUid/Get"
+REFRESH_URL = f"{IDENTITY_GATEWAY_URL}/refreshTokenUid/Get"
+SERVICES_TOKEN_URL = f"{SERVICES_BASE_URL}/exp-autenticar-aux-pro/api/token"
+SERVICES_URL = f"{SERVICES_BASE_URL}/exp-portalsp-pro/api"
+LOGIN_URL = f"{SERVICES_URL}/getloginv2"
 SHOW_BILLS_URL = f"{SERVICES_URL}/showBills"
 USAGE_HISTORY_URL = f"{SERVICES_URL}/usagehistory"
-WEB_SERVICES_URL = "https://exp-portalweb-pro.example.cloudhub.io/api"
-COMPOSITION_URL = f"{WEB_SERVICES_URL}/validatecomposicaofatura"
+COMPOSITION_URL = f"{SERVICES_BASE_URL}/exp-portalweb-pro/api/validatecomposicaofatura"
 
-LOGIN_SHELL = "<html><body><app-root></app-root></body></html>"
-SAML_PAGE = (
-    f'<html><body><form method="post" action="{SAML_FORM_ACTION}">'
-    '<input type="hidden" name="SAMLResponse" '
-    'value="PHNhbWwycD5hc3NlcnRpb248L3NhbWwycD4=" />'
-    '<input type="hidden" name="RelayState" value="ENEL_SP_WEB_BRA&amp;x" />'
-    "</form></body></html>"
-)
-WSO2_SAML_PAGE = (
-    "<html><body><p>You are now redirected back to the portal.</p>"
-    f"<form method='post' action='{SAML_FORM_ACTION}'><p>"
-    "<input type='hidden' name='SAMLResponse' "
-    "value='PHNhbWwycD5hc3NlcnRpb248L3NhbWwycD4='/>"
-    "<input type='hidden' name='RelayState' value='ENEL_SP_WEB_BRA'/>"
-    "<button type='submit'>POST</button></p></form>"
-    "<script type='text/javascript'>document.forms[0].submit();</script>"
-    "</body></html>"
-)
-ENVIRONMENT_PAGE = (
-    'var siteConfig = {"appRoot":"/content/x.html","portalSPUri":"'
-    + SERVICES_URL
-    + '/","portalWEBUri":"'
-    + WEB_SERVICES_URL
-    + '","production":true};'
-)
-CURRENT_USER = {
-    "enel_id": "6f1a2b3c-0000-4000-8000-000000000000",
-    "access_token": "abc.def.ghi",
-    "E_NOME": "Maria",
-    "E_SOBRENOME": "Silva",
-    "E_BANDEIRA": "AMARELA",
-    "ET_INST": [
-        {
-            "ANLAGE": "0123456789",
-            "APELIDO": "Casa ",
-            "ENDERECO": "R Exemplo, 100",
-            "PARTNER": "0012345678",
-            "VERTRAG": "0098765432",
-            "VKONT": "123456789012",
-            "NIVEL_TENSAO": "BT",
-            "SERIE": "000000000012345678",
-            "EINZDAT": "20250801",
-            "AUSZDAT": "99991231",
-        },
-        {
-            "ANLAGE": "0100000001",
-            "APELIDO": "",
-            "ENDERECO": "Av Antiga, 1",
-            "PARTNER": "0012345678",
-            "VERTRAG": "0011111111",
-            "VKONT": "123456789099",
-            "NIVEL_TENSAO": "BT",
-            "SERIE": "",
-            "EINZDAT": "20190101",
-            "AUSZDAT": "20211231",
-        },
-        {"APELIDO": "no installation number"},
-    ],
+ENEL_ID = "6f1a2b3c-0000-4000-8000-000000000000"
+PASSWORD_LOGIN = [
+    AUTHORIZE_URL,
+    COMMONAUTH_URL,
+    TENANT_AUTHORIZE_URL,
+    TOKEN_URL,
+    SERVICES_TOKEN_URL,
+]
+
+
+def _jwt(claims: dict) -> str:
+    def encode(value: dict) -> str:
+        return (
+            base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode()
+        )
+
+    return f"{encode({'alg': 'none'})}.{encode(claims)}.signature"
+
+
+ID_TOKEN = _jwt({"sub": ENEL_ID, "exp": 4_000_000_000})
+
+
+def _services_token(expires_at: float) -> str:
+    return _jwt({"cpf_cnpj": "x", "exp": int(expires_at)})
+
+
+ACCOUNT = {
+    "Header": {"IdPeticion": "x"},
+    "Body": {
+        "E_RESULT": "",
+        "E_MSG": "",
+        "E_NOME": "Maria",
+        "E_SOBRENOME": "Silva",
+        "E_BANDEIRA": "AMARELA",
+        "ET_INST": [
+            {
+                "ANLAGE": "0123456789",
+                "APELIDO": "Casa ",
+                "ENDERECO": "R Exemplo, 100",
+                "PARTNER": "0012345678",
+                "VERTRAG": "0098765432",
+                "VKONT": "123456789012",
+                "NIVEL_TENSAO": "BT",
+                "SERIE": "000000000012345678",
+                "EINZDAT": "20250801",
+                "AUSZDAT": "99991231",
+            },
+            {
+                "ANLAGE": "0100000001",
+                "APELIDO": "",
+                "ENDERECO": "Av Antiga, 1",
+                "PARTNER": "0012345678",
+                "VERTRAG": "0011111111",
+                "VKONT": "123456789099",
+                "NIVEL_TENSAO": "BT",
+                "SERIE": "",
+                "EINZDAT": "20190101",
+                "AUSZDAT": "20211231",
+            },
+            {"APELIDO": "no installation number"},
+        ],
+    },
 }
 
 
@@ -174,101 +180,119 @@ class FakeCall(NamedTuple):
     headers: dict
 
 
-def _response(body: str, url: str, status: int = 200) -> MagicMock:
+def _response(
+    body: str = "", *, status: int = 200, location: str | None = None
+) -> MagicMock:
     response = MagicMock()
     response.status = status
-    response.url = url
+    response.headers = {} if location is None else {"Location": location}
     response.raise_for_status = MagicMock()
+    if status >= 400:
+        response.raise_for_status.side_effect = aiohttp.ClientResponseError(
+            request_info=MagicMock(), history=(), status=status
+        )
     response.text = AsyncMock(return_value=body)
     return response
 
 
-class FakeEnel:
-    """Roteia as requisições como o provedor de identidade e o portal fazem."""
+def _redirect(location: str) -> MagicMock:
+    return _response(status=302, location=location)
 
-    def __init__(
-        self,
-        *,
-        accept_credentials: bool = True,
-        idp_session: bool = False,
-        usage_history: dict | None = None,
-        current_user: dict | None = None,
-        saml_page: str = SAML_PAGE,
-    ) -> None:
+
+class FakeEnel:
+    """Roteia as requisições como o provedor de identidade e os serviços fazem."""
+
+    def __init__(self, *, accept_credentials: bool = True) -> None:
         self.accept_credentials = accept_credentials
-        self.idp_session = idp_session
-        self.saml_page = saml_page
-        self.usage_history = usage_history or USAGE_HISTORY
+        self.idp_session = False
+        self.state = ""
+        self.refresh_tokens_issued = 0
+        self.valid_refresh_token: str | None = None
+        self.services_token_lifetime = 3600.0
+        self.rejected_services_calls = 0
+        self.id_token = ID_TOKEN
+        self.account = ACCOUNT
         self.show_bills = SHOW_BILLS
+        self.usage_history = USAGE_HISTORY
         self.bill_composition = BILL_COMPOSITION
-        self.current_user = CURRENT_USER if current_user is None else current_user
-        self.portal_session = False
-        self.token_valid = True
         self.calls: list[FakeCall] = []
         self.routes = {
-            SAMLSSO_URL: self._samlsso,
+            AUTHORIZE_URL: self._authorize,
             COMMONAUTH_URL: self._commonauth,
-            ACS_URL: self._acs,
-            CURRENT_USER_URL: self._current_user,
-            ENVIRONMENT_URL: self._environment,
-            SHOW_BILLS_URL: self._show_bills,
-            USAGE_HISTORY_URL: self._usage_history,
-            COMPOSITION_URL: self._bill_composition,
+            TENANT_AUTHORIZE_URL: self._tenant_authorize,
+            TOKEN_URL: self._token,
+            REFRESH_URL: self._refresh,
+            SERVICES_TOKEN_URL: self._services_token,
+            LOGIN_URL: lambda _call: self._service(self.account),
+            SHOW_BILLS_URL: lambda _call: self._service(self.show_bills),
+            USAGE_HISTORY_URL: lambda _call: self._service(self.usage_history),
+            COMPOSITION_URL: lambda _call: self._service(self.bill_composition),
         }
 
     async def request(self, method, url, **kwargs):
-        self.calls.append(
-            FakeCall(method, url, kwargs["data"], kwargs["json"], kwargs["headers"])
+        assert kwargs["allow_redirects"] is False
+        path = str(URL(url).with_query(None))
+        call = FakeCall(method, path, kwargs["data"], kwargs["json"], kwargs["headers"])
+        self.calls.append(call)
+        if path == AUTHORIZE_URL:
+            self.authorize_query = URL(url).query
+            self.state = self.authorize_query["state"]
+        handler = self.routes.get(path)
+        return handler(call) if handler else _response(status=404)
+
+    def _app_redirect(self) -> MagicMock:
+        return _redirect(
+            f"{APP_REDIRECT_URI}?code=code-123&state={self.state}&session_state=x"
         )
-        handler = self.routes.get(url)
-        return handler(url) if handler else _response("", url, status=404)
 
-    def _samlsso(self, url):
+    def _authorize(self, _call):
         if self.idp_session:
-            return _response(self.saml_page, url)
-        return _response(LOGIN_SHELL, LOGIN_PAGE_URL)
+            return self._app_redirect()
+        return _redirect(f"{LOGIN_PAGE_URL}?sessionDataKey=key-123&type=oidc")
 
-    def _commonauth(self, url):
+    def _commonauth(self, _call):
+        self.idp_session = True
         if self.accept_credentials:
-            return _response(self.saml_page, url)
-        return _response(LOGIN_SHELL, FAILED_LOGIN_URL)
+            return _redirect(f"{TENANT_AUTHORIZE_URL}?sessionDataKey=key-123")
+        return _redirect(
+            f"{LOGIN_PAGE_URL}?authFailure=true&authFailureMsg=login.fail.message"
+        )
 
-    def _acs(self, url):
-        self.portal_session = True
-        return _response("", url)
+    def _tenant_authorize(self, _call):
+        return self._app_redirect()
 
-    def _current_user(self, url):
-        if not self.portal_session:
-            return _response("Unauthorized", url, status=401)
-        return _response(json_dumps({"currentUser": self.current_user}), url)
+    def _issue_user_tokens(self) -> MagicMock:
+        self.refresh_tokens_issued += 1
+        self.valid_refresh_token = f"refresh-{self.refresh_tokens_issued}"
+        return _response(
+            json.dumps(
+                {"id_token": self.id_token, "refresh_token": self.valid_refresh_token}
+            )
+        )
 
-    def _environment(self, url):
-        return _response(ENVIRONMENT_PAGE, url)
+    def _token(self, _call):
+        return self._issue_user_tokens()
 
-    def _show_bills(self, url):
-        if not self.token_valid:
-            self.token_valid = True
-            return _response("", url, status=401)
-        return _response(json_dumps(self.show_bills), url)
+    def _refresh(self, call):
+        if call.json["refresh_token"] != self.valid_refresh_token:
+            return _response('{"error": "invalid_grant"}', status=400)
+        return self._issue_user_tokens()
 
-    def _usage_history(self, url):
-        if not self.token_valid:
-            self.token_valid = True
-            return _response("", url, status=401)
-        return _response(json_dumps(self.usage_history), url)
+    def _services_token(self, _call):
+        token = _services_token(time.time() + self.services_token_lifetime)
+        return _response(json.dumps({"access_token": token}))
 
-    def _bill_composition(self, url):
-        if not self.token_valid:
-            self.token_valid = True
-            return _response("", url, status=401)
-        return _response(json_dumps(self.bill_composition), url)
+    def _service(self, body: dict):
+        if self.rejected_services_calls:
+            self.rejected_services_calls -= 1
+            return _response('{"message": "Token expirado."}', status=401)
+        return _response(json.dumps(body))
 
     def calls_to(self, url: str) -> list[FakeCall]:
         return [call for call in self.calls if call.url == url]
 
-
-def json_dumps(value: dict) -> str:
-    return json.dumps(value)
+    def urls(self) -> list[str]:
+        return [call.url for call in self.calls]
 
 
 def _client(fake: FakeEnel) -> EnelSpApiClient:
@@ -283,6 +307,10 @@ def _failing_client(side_effect: BaseException) -> EnelSpApiClient:
     return EnelSpApiClient(username="u", password="p", session=session)
 
 
+def _override(fake: FakeEnel, url: str, response: MagicMock) -> None:
+    fake.routes[url] = lambda _call: response
+
+
 def test_communication_error_is_api_error():
     assert issubclass(EnelSpApiClientCommunicationError, EnelSpApiClientError)
 
@@ -291,30 +319,38 @@ def test_auth_error_is_api_error():
     assert issubclass(EnelSpApiClientAuthenticationError, EnelSpApiClientError)
 
 
-async def test_login_walks_the_saml_flow_in_order():
+async def test_login_walks_the_app_flow_in_order():
     fake = FakeEnel()
     await _client(fake).async_login()
-    assert [call.url for call in fake.calls] == [
-        SAMLSSO_URL,
-        COMMONAUTH_URL,
-        ACS_URL,
-        CURRENT_USER_URL,
-    ]
+    assert fake.urls() == [*PASSWORD_LOGIN, LOGIN_URL]
 
 
-async def test_concurrent_logins_walk_the_saml_flow_one_at_a_time():
+async def test_login_uses_pkce_with_the_app_client():
     fake = FakeEnel()
-    session = MagicMock()
+    await _client(fake).async_login()
+    query = fake.authorize_query
+    verifier = fake.calls_to(TOKEN_URL)[0].json["code_verifier"]
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+        .rstrip(b"=")
+        .decode()
+    )
+    assert query["code_challenge"] == challenge
+    assert query["code_challenge_method"] == "S256"
+    assert query["client_id"] == "dtp9FgNPJbCFF4jQVP0QwbyFk54a"
+    assert query["redirect_uri"] == APP_REDIRECT_URI
+    assert query["response_type"] == "code"
+    assert query["scope"] == "openid"
+    assert query["nonce"]
 
-    async def _yielding_request(method, url, **kwargs):
-        await asyncio.sleep(0)
-        return await fake.request(method, url, **kwargs)
 
-    session.request = AsyncMock(side_effect=_yielding_request)
-    client = EnelSpApiClient(username="user@example.com", password="p", session=session)
-    await asyncio.gather(client.async_login(), client.async_login())
-    flow = [SAMLSSO_URL, COMMONAUTH_URL, ACS_URL, CURRENT_USER_URL]
-    assert [call.url for call in fake.calls] == flow + flow
+async def test_login_exchanges_the_authorization_code():
+    fake = FakeEnel()
+    await _client(fake).async_login()
+    body = fake.calls_to(TOKEN_URL)[0].json
+    assert body["code"] == "code-123"
+    assert body["redirect_uri"] == APP_REDIRECT_URI
+    assert body["Source_Channel"] == "ENEL_SP_APP_BRA"
 
 
 async def test_login_posts_the_credentials_with_the_session_key():
@@ -328,50 +364,50 @@ async def test_login_posts_the_credentials_with_the_session_key():
     }
 
 
-async def test_login_delivers_the_saml_assertion_to_the_portal():
-    fake = FakeEnel()
-    await _client(fake).async_login()
-    assert fake.calls_to(ACS_URL)[0].data == {
-        "SAMLResponse": "PHNhbWwycD5hc3NlcnRpb248L3NhbWwycD4=",
-        "RelayState": "ENEL_SP_WEB_BRA&x",
-    }
-
-
-async def test_login_ignores_the_form_action_the_identity_provider_sends():
-    fake = FakeEnel()
-    await _client(fake).async_login()
-    assert not fake.calls_to(SAML_FORM_ACTION)
-
-
-async def test_login_sends_one_session_id_everywhere():
-    fake = FakeEnel()
-    client = _client(fake)
-    await client.async_login()
-    await client.async_get_bills(ACTIVE_INSTALLATION)
-    portal_sid = fake.calls_to(CURRENT_USER_URL)[0].headers["sid"]
-    services_sid = fake.calls_to(USAGE_HISTORY_URL)[0].headers["SID"]
-    assert len(portal_sid) == 36
-    assert services_sid == portal_sid
-
-
-async def test_login_reads_the_single_quoted_form_the_identity_provider_sends():
-    fake = FakeEnel(saml_page=WSO2_SAML_PAGE)
-    await _client(fake).async_login()
-    assert fake.calls_to(ACS_URL)[0].data == {
-        "SAMLResponse": "PHNhbWwycD5hc3NlcnRpb248L3NhbWwycD4=",
-        "RelayState": "ENEL_SP_WEB_BRA",
-    }
-
-
 async def test_login_skips_the_credentials_when_the_idp_session_is_alive():
-    fake = FakeEnel(idp_session=True)
+    fake = FakeEnel()
+    fake.idp_session = True
     await _client(fake).async_login()
     assert fake.calls_to(COMMONAUTH_URL) == []
-    assert fake.calls_to(ACS_URL)
+    assert fake.calls_to(TOKEN_URL)
+
+
+async def test_login_opens_the_services_session_with_the_id_token():
+    fake = FakeEnel()
+    await _client(fake).async_login()
+    call = fake.calls_to(SERVICES_TOKEN_URL)[0]
+    assert call.json == {"jwks-base64": ID_TOKEN}
+    assert call.headers["client_id"] == "df3574623a724c829ec2343572291180"
+    assert call.headers["client_secret"]
+
+
+async def test_login_identifies_as_the_app():
+    fake = FakeEnel()
+    await _client(fake).async_login()
+    for call in fake.calls:
+        assert call.headers["User-Agent"] == "Dart/3.6 (dart:io)"
+        assert call.headers["source_channel"] == "ENEL_SP_APP_BRA"
+        assert call.headers["touchpoint"] == "APP"
+
+
+async def test_login_loads_the_account_by_enel_id():
+    fake = FakeEnel()
+    await _client(fake).async_login()
+    call = fake.calls_to(LOGIN_URL)[0]
+    assert call.json["Header"]["Funcionalidad"] == "getloginv2"
+    assert call.json["Body"] == {
+        "I_CANAL": "ZINT",
+        "I_ENELID": ENEL_ID,
+        "I_BANDEIRA": "X",
+    }
+    assert call.headers["enel-jwt-token"].count(".") == 2
+    assert call.headers["tid"] == call.json["Header"]["IdPeticion"]
+    assert len(call.headers["sid"]) == 36
 
 
 async def test_login_returns_the_account():
     account = await _client(FakeEnel()).async_login()
+    assert account.enel_id == ENEL_ID
     assert account.name == "Maria Silva"
     assert account.tariff_flag is EnelSpTariffFlag.YELLOW
     assert [i.number for i in account.installations] == ["0123456789", "0100000001"]
@@ -397,88 +433,177 @@ async def test_login_rejected_raises_auth_error():
 
 async def test_login_without_session_key_raises_api_error():
     fake = FakeEnel()
-    original = fake.request
-
-    async def request(method, url, **kwargs):
-        if url == SAMLSSO_URL:
-            return _response(LOGIN_SHELL, f"{PORTAL_BASE_URL}/pt-saopaulo/login.html")
-        return await original(method, url, **kwargs)
-
-    fake.request = request
+    _override(fake, AUTHORIZE_URL, _redirect(f"{LOGIN_PAGE_URL}?type=oidc"))
     with pytest.raises(
         EnelSpApiClientError,
-        match=r"did not start a session, got www\.enel\.com\.br/pt-saopaulo/"
-        r"login\.html \(HTTP 200, fields: none\)",
+        match=r"did not start a session, got HTTP 302 to accounts\.enel\.com/"
+        r"authenticationendpoint/login\.do$",
     ):
         await _client(fake).async_login()
 
 
-async def test_login_without_saml_form_raises_api_error():
+async def test_login_without_redirect_reports_nowhere():
     fake = FakeEnel()
-    original = fake.request
+    _override(fake, AUTHORIZE_URL, _response("<html></html>"))
+    with pytest.raises(EnelSpApiClientError, match="got HTTP 200 to nowhere"):
+        await _client(fake).async_login()
 
-    async def request(method, url, **kwargs):
-        if url == COMMONAUTH_URL:
-            return _response(
-                "<html><head><title>Retry</title></head><body>"
-                '<form action="/retry.do"><input name="step" value="2"/></form>'
-                "</body></html>",
-                f"{ACCOUNTS_BASE_URL}/authenticationendpoint/retry.do?status=x",
-            )
-        return await original(method, url, **kwargs)
 
-    fake.request = request
+async def test_login_leaving_the_identity_provider_raises_api_error():
+    fake = FakeEnel()
+    _override(fake, TENANT_AUTHORIZE_URL, _redirect("https://elsewhere.example/x?a=1"))
     with pytest.raises(
         EnelSpApiClientError,
-        match=r"no SAML response .* accounts\.enel\.com/authenticationendpoint/"
-        r"retry\.do \(HTTP 200, title 'Retry', fields: step\)",
+        match=r"did not return to the app, got HTTP 302 to elsewhere\.example/x$",
     ):
         await _client(fake).async_login()
 
 
-async def test_login_without_portal_session_raises_api_error():
+async def test_login_redirect_loop_raises_api_error():
     fake = FakeEnel()
-    original = fake.request
+    _override(fake, TENANT_AUTHORIZE_URL, _redirect(TENANT_AUTHORIZE_URL))
+    with pytest.raises(EnelSpApiClientError, match="did not return to the app"):
+        await _client(fake).async_login()
+    assert len(fake.calls_to(TENANT_AUTHORIZE_URL)) == 5
 
-    async def request(method, url, **kwargs):
-        if url == ACS_URL:
-            return _response("", url)
-        return await original(method, url, **kwargs)
 
-    fake.request = request
-    with pytest.raises(EnelSpApiClientError, match="did not accept the SAML session"):
+async def test_login_with_a_foreign_state_raises_api_error():
+    fake = FakeEnel()
+    _override(
+        fake, TENANT_AUTHORIZE_URL, _redirect(f"{APP_REDIRECT_URI}?code=c&state=x")
+    )
+    with pytest.raises(EnelSpApiClientError, match="no valid code"):
         await _client(fake).async_login()
 
 
-async def test_login_without_token_in_current_user_raises_api_error():
-    fake = FakeEnel(current_user={"enel_id": "x"})
-    with pytest.raises(EnelSpApiClientError, match="did not accept the SAML session"):
+async def test_login_without_code_raises_api_error():
+    fake = FakeEnel()
+    fake.routes[TENANT_AUTHORIZE_URL] = lambda _call: _redirect(
+        f"{APP_REDIRECT_URI}?error=access_denied&state={fake.state}"
+    )
+    with pytest.raises(EnelSpApiClientError, match="no valid code"):
+        await _client(fake).async_login()
+
+
+async def test_login_without_id_token_raises_api_error():
+    fake = FakeEnel()
+    _override(fake, TOKEN_URL, _response('{"refresh_token": "r"}'))
+    with pytest.raises(EnelSpApiClientError, match="user tokens: no id_token"):
+        await _client(fake).async_login()
+
+
+async def test_login_with_rejected_code_is_not_a_credentials_error():
+    fake = FakeEnel()
+    _override(fake, TOKEN_URL, _response("", status=401))
+    with pytest.raises(EnelSpApiClientError, match="obtain the user tokens") as error:
+        await _client(fake).async_login()
+    assert not isinstance(error.value, EnelSpApiClientAuthenticationError)
+
+
+async def test_login_with_rejected_id_token_is_not_a_credentials_error():
+    fake = FakeEnel()
+    _override(fake, SERVICES_TOKEN_URL, _response("", status=401))
+    with pytest.raises(
+        EnelSpApiClientError, match="open the services session"
+    ) as error:
+        await _client(fake).async_login()
+    assert not isinstance(error.value, EnelSpApiClientAuthenticationError)
+
+
+async def test_login_without_services_token_raises_api_error():
+    fake = FakeEnel()
+    _override(fake, SERVICES_TOKEN_URL, _response("{}"))
+    with pytest.raises(EnelSpApiClientError, match="no access_token"):
+        await _client(fake).async_login()
+
+
+@pytest.mark.parametrize("token", ["not-a-jwt", "a.!!!.c", "a.W10.c"])
+async def test_login_with_unreadable_id_token_raises_api_error(token):
+    fake = FakeEnel()
+    fake.id_token = token
+    with pytest.raises(EnelSpApiClientError, match="token"):
         await _client(fake).async_login()
 
 
 async def test_get_account_logs_in_first():
     fake = FakeEnel()
     account = await _client(fake).async_get_account()
-    assert account.enel_id == CURRENT_USER["enel_id"]
-    assert fake.calls_to(COMMONAUTH_URL)
+    assert account.enel_id == ENEL_ID
+    assert fake.urls() == [*PASSWORD_LOGIN, LOGIN_URL]
 
 
-async def test_get_account_reuses_the_session():
+async def test_get_account_reuses_a_valid_token():
     fake = FakeEnel()
+    client = _client(fake)
+    await client.async_login()
+    await client.async_get_account()
+    assert fake.urls() == [*PASSWORD_LOGIN, LOGIN_URL, LOGIN_URL]
+
+
+async def test_expired_token_is_renewed_with_the_refresh_token():
+    fake = FakeEnel()
+    fake.services_token_lifetime = 30
     client = _client(fake)
     await client.async_login()
     await client.async_get_account()
     assert len(fake.calls_to(COMMONAUTH_URL)) == 1
-    assert len(fake.calls_to(CURRENT_USER_URL)) == 2
+    assert [call.json["refresh_token"] for call in fake.calls_to(REFRESH_URL)] == [
+        "refresh-1",
+        "refresh-2",
+    ]
 
 
-async def test_get_account_logs_in_again_when_the_portal_session_lapsed():
+async def test_rejected_refresh_token_falls_back_to_the_password():
+    fake = FakeEnel()
+    fake.services_token_lifetime = 30
+    client = _client(fake)
+    await client.async_login()
+    fake.valid_refresh_token = None
+    fake.idp_session = False
+    await client.async_get_account()
+    assert len(fake.calls_to(REFRESH_URL)) == 2
+    assert len(fake.calls_to(COMMONAUTH_URL)) == 2
+
+
+async def test_rejected_services_token_is_renewed_once():
     fake = FakeEnel()
     client = _client(fake)
     await client.async_login()
-    fake.portal_session = False
-    await client.async_get_account()
-    assert len(fake.calls_to(COMMONAUTH_URL)) == 2
+    fake.rejected_services_calls = 1
+    account = await client.async_get_account()
+    assert account.name == "Maria Silva"
+    assert len(fake.calls_to(REFRESH_URL)) == 1
+
+
+async def test_fresh_token_rejected_again_is_not_a_credentials_error():
+    fake = FakeEnel()
+    client = _client(fake)
+    await client.async_login()
+    fake.rejected_services_calls = 2
+    with pytest.raises(EnelSpApiClientError, match="fresh token") as error:
+        await client.async_get_account()
+    assert not isinstance(error.value, EnelSpApiClientAuthenticationError)
+
+
+async def test_concurrent_calls_open_one_session():
+    fake = FakeEnel()
+    session = MagicMock()
+
+    async def _yielding_request(method, url, **kwargs):
+        await asyncio.sleep(0)
+        return await fake.request(method, url, **kwargs)
+
+    session.request = AsyncMock(side_effect=_yielding_request)
+    client = EnelSpApiClient(username="user@example.com", password="p", session=session)
+    await asyncio.gather(client.async_get_account(), client.async_get_account())
+    assert fake.urls() == [*PASSWORD_LOGIN, LOGIN_URL, LOGIN_URL]
+
+
+async def test_get_account_reports_service_errors():
+    fake = FakeEnel()
+    fake.account = {"Body": {"E_RESULT": "E", "E_MSG": "Usuário bloqueado"}}
+    with pytest.raises(EnelSpApiClientError, match="the account: Usuário bloqueado"):
+        await _client(fake).async_get_account()
 
 
 async def test_get_bills_parses_and_sorts_the_history():
@@ -518,9 +643,7 @@ async def test_get_bills_sends_the_installation_keys():
 async def test_get_bills_rebuilds_the_history_before_reading_it():
     fake = FakeEnel()
     await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
-    services_urls = [
-        call.url for call in fake.calls if call.url.startswith(SERVICES_URL)
-    ]
+    services_urls = [url for url in fake.urls() if url.startswith(SERVICES_URL)]
     assert services_urls == [SHOW_BILLS_URL, USAGE_HISTORY_URL]
     body = fake.calls_to(SHOW_BILLS_URL)[0].json
     assert body["Header"]["Funcionalidad"] == "showbills"
@@ -532,62 +655,43 @@ async def test_get_bills_rebuilds_the_history_before_reading_it():
 
 
 async def test_get_bills_reports_bills_service_errors():
-    show_bills = {"Body": {"E_RESULT": "E", "E_MSG": "Falha ao listar as contas"}}
     fake = FakeEnel()
-    fake.show_bills = show_bills
+    fake.show_bills = {"Body": {"E_RESULT": "E", "E_MSG": "Falha ao listar as contas"}}
     with pytest.raises(EnelSpApiClientError, match="Falha ao listar as contas"):
         await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
     assert fake.calls_to(USAGE_HISTORY_URL) == []
 
 
-async def test_get_bills_authenticates_the_services_call():
-    fake = FakeEnel()
-    await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
-    headers = fake.calls_to(USAGE_HISTORY_URL)[0].headers
-    assert headers["enel-jwt-token"] == "abc.def.ghi"
-    assert headers["CLIENT_IP"] == "123"
-    assert len(headers["SID"]) == 36
-
-
-async def test_get_bills_reads_the_services_gateway_once():
-    fake = FakeEnel()
-    client = _client(fake)
-    await client.async_get_bills(ACTIVE_INSTALLATION)
-    await client.async_get_bills(ACTIVE_INSTALLATION)
-    assert len(fake.calls_to(ENVIRONMENT_URL)) == 1
-
-
-async def test_get_bills_logs_in_again_when_the_token_expired():
+async def test_get_bills_renews_the_session_when_the_token_is_rejected():
     fake = FakeEnel()
     client = _client(fake)
     await client.async_login()
-    fake.token_valid = False
+    fake.rejected_services_calls = 1
     bills = await client.async_get_bills(ACTIVE_INSTALLATION)
     assert len(bills) == 3
-    assert len(fake.calls_to(COMMONAUTH_URL)) == 2
+    assert len(fake.calls_to(REFRESH_URL)) == 1
 
 
 async def test_get_bills_reports_service_errors():
-    history = {"Body": {"E_RESULT": "E", "E_MSG": "Instalação não encontrada"}}
-    fake = FakeEnel(usage_history=history)
+    fake = FakeEnel()
+    fake.usage_history = {
+        "Body": {"E_RESULT": "E", "E_MSG": "Instalação não encontrada"}
+    }
     with pytest.raises(EnelSpApiClientError, match="Instalação não encontrada"):
         await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
 
 
 async def test_get_bills_falls_back_to_the_result_description():
-    history = {"Body": {"E_RESULT": "E", "DescripcionResultado": "Erro SAP"}}
+    fake = FakeEnel()
+    fake.usage_history = {"Body": {"E_RESULT": "E", "DescripcionResultado": "Erro SAP"}}
     with pytest.raises(EnelSpApiClientError, match="Erro SAP"):
-        await _client(FakeEnel(usage_history=history)).async_get_bills(
-            ACTIVE_INSTALLATION
-        )
+        await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
 
 
 async def test_get_bills_treats_missing_history_as_no_bills():
-    history = {"Body": {"E_RESULT": "", "ET_HISTORICO": None}}
-    bills = await _client(FakeEnel(usage_history=history)).async_get_bills(
-        ACTIVE_INSTALLATION
-    )
-    assert bills == ()
+    fake = FakeEnel()
+    fake.usage_history = {"Body": {"E_RESULT": "", "ET_HISTORICO": None}}
+    assert await _client(fake).async_get_bills(ACTIVE_INSTALLATION) == ()
 
 
 async def test_get_bill_compositions_parses_the_composition():
@@ -615,25 +719,17 @@ async def test_get_bill_compositions_calls_the_web_gateway():
     assert call.json["Body"]["I_COD_SERV"] == "HF"
     assert call.json["Body"]["I_CANAL"] == "ZINT"
     assert call.json["Body"]["I_VKONT"] == "123456789012"
-    assert call.headers["enel-jwt-token"] == "abc.def.ghi"
+    assert call.headers["enel-jwt-token"].count(".") == 2
 
 
-async def test_get_bill_compositions_shares_the_site_configuration():
-    fake = FakeEnel()
-    client = _client(fake)
-    await client.async_get_bills(ACTIVE_INSTALLATION)
-    await client.async_get_bill_compositions(ACTIVE_INSTALLATION)
-    assert len(fake.calls_to(ENVIRONMENT_URL)) == 1
-
-
-async def test_get_bill_compositions_logs_in_again_when_the_token_expired():
+async def test_get_bill_compositions_renews_the_session_when_the_token_is_rejected():
     fake = FakeEnel()
     client = _client(fake)
     await client.async_login()
-    fake.token_valid = False
+    fake.rejected_services_calls = 1
     compositions = await client.async_get_bill_compositions(ACTIVE_INSTALLATION)
     assert len(compositions) == 1
-    assert len(fake.calls_to(COMMONAUTH_URL)) == 2
+    assert len(fake.calls_to(REFRESH_URL)) == 1
 
 
 async def test_get_bill_compositions_reports_service_errors():
@@ -649,44 +745,16 @@ async def test_get_bill_compositions_treats_missing_rows_as_none():
     assert await _client(fake).async_get_bill_compositions(ACTIVE_INSTALLATION) == ()
 
 
-async def test_environment_without_gateway_raises_api_error():
-    fake = FakeEnel()
-    original = fake.request
-
-    async def request(method, url, **kwargs):
-        if url == ENVIRONMENT_URL:
-            return _response('var siteConfig = {"production": true};', url)
-        return await original(method, url, **kwargs)
-
-    fake.request = request
-    with pytest.raises(EnelSpApiClientError, match="no portalSPUri gateway"):
-        await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
-
-
 async def test_invalid_json_raises_api_error():
     fake = FakeEnel()
-    original = fake.request
-
-    async def request(method, url, **kwargs):
-        if url == USAGE_HISTORY_URL:
-            return _response("<html>oops</html>", url)
-        return await original(method, url, **kwargs)
-
-    fake.request = request
+    _override(fake, USAGE_HISTORY_URL, _response("<html>oops</html>"))
     with pytest.raises(EnelSpApiClientError, match="parse the usage history"):
         await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
 
 
 async def test_non_object_json_raises_api_error():
     fake = FakeEnel()
-    original = fake.request
-
-    async def request(method, url, **kwargs):
-        if url == USAGE_HISTORY_URL:
-            return _response("[]", url)
-        return await original(method, url, **kwargs)
-
-    fake.request = request
+    _override(fake, USAGE_HISTORY_URL, _response("[]"))
     with pytest.raises(EnelSpApiClientError, match="unexpected shape"):
         await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
 
@@ -712,24 +780,19 @@ async def test_request_unexpected_exception_raises_api_error():
 
 
 async def test_request_http_error_raises_communication_error():
-    response = _response("", SAMLSSO_URL, status=500)
-    response.raise_for_status.side_effect = aiohttp.ClientResponseError(
-        request_info=MagicMock(), history=()
-    )
-    session = MagicMock()
-    session.request = AsyncMock(return_value=response)
-    client = EnelSpApiClient(username="u", password="p", session=session)
+    fake = FakeEnel()
+    _override(fake, AUTHORIZE_URL, _response(status=500))
     with pytest.raises(EnelSpApiClientCommunicationError):
-        await client.async_login()
+        await _client(fake).async_login()
 
 
 def test_sanitized_error_text_redacts_the_query_string():
     exception = aiohttp.ClientError(
-        "Cannot connect to https://accounts.enel.com/samlsso?sessionDataKey=secret"
+        "Cannot connect to https://accounts.enel.com/oauth2/authorize?code=secret"
     )
     sanitized = _sanitized_error_text(exception)
     assert "secret" not in sanitized
-    assert sanitized.endswith("samlsso?<redacted>")
+    assert sanitized.endswith("authorize?<redacted>")
 
 
 def test_sanitized_error_text_keeps_text_without_a_query_string():

@@ -7,8 +7,8 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class EnelSpHttpResponse:
-    """Status, URL final após os redirecionamentos e corpo de uma resposta."""
+    """Status, destino do redirecionamento (vazio quando não há) e corpo."""
 
     status: int
-    url: str
+    location: str
     text: str

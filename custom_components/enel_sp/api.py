@@ -1,12 +1,16 @@
-"""Cliente da área do cliente da Enel São Paulo."""
+"""Cliente da API do app oficial da Enel São Paulo."""
 
 from __future__ import annotations
 
 import asyncio
-import html
+import base64
+import binascii
+import hashlib
 import json
 import re
+import secrets
 import socket
+import time
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Literal, cast
 from uuid import uuid4
@@ -16,10 +20,14 @@ from yarl import URL
 
 from .const import (
     ACCOUNTS_BASE_URL,
+    APP_OIDC_CLIENT_ID,
+    APP_REDIRECT_URI,
+    APP_SERVICES_CLIENT_ID,
+    APP_SERVICES_CLIENT_SECRET,
+    APP_SOURCE_CHANNEL,
+    IDENTITY_GATEWAY_URL,
     LOGGER,
-    PORTAL_BASE_URL,
-    PORTAL_SITE,
-    SAML_SERVICE_PROVIDER,
+    SERVICES_BASE_URL,
 )
 from .data import (
     EnelSpAccount,
@@ -36,55 +44,49 @@ from .exceptions import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from .data import (
         EnelSpCompositionRow,
-        EnelSpCurrentUser,
-        EnelSpCurrentUserResponse,
-        EnelSpEnvironment,
         EnelSpHistoryRow,
         EnelSpInstallationRow,
         EnelSpServiceBody,
         EnelSpServiceResponse,
+        EnelSpServicesToken,
+        EnelSpTokenClaims,
+        EnelSpUserTokens,
         JsonObject,
         JsonValue,
     )
 
 
 _URL_QUERY_STRING = re.compile(r"\?\S*")
-_INPUT_TAG = re.compile(r"<input[^>]*>", re.IGNORECASE)
-_INPUT_NAME = re.compile(r"""\bname=(["'])(.+?)\1""", re.IGNORECASE)
-_INPUT_VALUE = re.compile(r"""\bvalue=(["'])(.*?)\1""", re.IGNORECASE)
-_PAGE_TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
-_SITE_CONFIG_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
 _BILLING_PERIOD = re.compile(r"^(\d{4})/(\d{2})$")
 _COMPOSITION_PERIOD = re.compile(r"^(\d{2})/(\d{4})$")
 _SERVICE_DATE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")
 
 _REQUEST_TIMEOUT_SECONDS = 60
+_TOKEN_EXPIRY_MARGIN_SECONDS = 60
+_MAX_AUTHORIZATION_REDIRECTS = 5
 _HTTP_UNAUTHORIZED = 401
 _HTTP_SESSION_EXPIRED = 498
-_SAML_RESPONSE_FIELD = "SAMLResponse"
 _AUTH_FAILURE_QUERY = "authFailure"
 _CHANNEL = "ZINT"
-_CLIENT_IP_PLACEHOLDER = "123"
 _WEB_SYSTEM = "WEB"
+_REQUESTED_FLAG = "X"
 
-type _Gateway = Literal["portalSPUri", "portalWEBUri"]
-_BROWSER_HEADERS: Mapping[str, str] = {
-    "User-Agent": (
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
-    ),
-    "Accept-Language": "pt-BR,pt;q=0.9",
+type _Gateway = Literal["exp-portalsp-pro", "exp-portalweb-pro"]
+_APP_HEADERS: Mapping[str, str] = {
+    "User-Agent": "Dart/3.6 (dart:io)",
+    "source_channel": APP_SOURCE_CHANNEL,
+    "touchpoint": "APP",
 }
 
 
 def _verify_response_or_raise(response: aiohttp.ClientResponse) -> None:
-    """Transforma os erros de sessão do portal em erros de autenticação."""
+    """Transforma os erros de sessão dos serviços em erros de autenticação."""
     if response.status in (_HTTP_UNAUTHORIZED, _HTTP_SESSION_EXPIRED):
-        msg = "The portal session is not authenticated"
+        msg = "The services session is not authenticated"
         raise EnelSpApiClientAuthenticationError(msg)
     response.raise_for_status()
 
@@ -95,8 +97,8 @@ def _sanitized_error_text(exception: BaseException) -> str:
 
     As bibliotecas de cliente HTTP citam a URL da requisição nas mensagens de exceção, e
     o Home Assistant grava no log a mensagem de um ``UpdateFailed`` a cada atualização
-    que falha. O provedor de identidade carrega a sessão de login na query string,
-    portanto ela é ocultada na saída.
+    que falha. O provedor de identidade carrega a sessão de login e o código de
+    autorização na query string, portanto ela é ocultada na saída.
     """
     return _URL_QUERY_STRING.sub("?<redacted>", str(exception))
 
@@ -114,43 +116,44 @@ def _parse_json_object(text: str, what: str) -> JsonObject:
     return cast("JsonObject", parsed)
 
 
-def _parse_hidden_inputs(page: str) -> dict[str, str]:
-    """Coleta os pares ``name``/``value`` de todos os inputs de uma página HTML."""
-    inputs: dict[str, str] = {}
-    for tag in _INPUT_TAG.findall(page):
-        name = _INPUT_NAME.search(tag)
-        value = _INPUT_VALUE.search(tag)
-        if name and value:
-            inputs[html.unescape(name.group(2))] = html.unescape(value.group(2))
-    return inputs
-
-
-def _describe_page(response: EnelSpHttpResponse) -> str:
+def _token_claims(token: str) -> EnelSpTokenClaims:
     """
-    Resume uma página inesperada para uma mensagem de erro sem vazar segredos.
+    Lê as claims de um JWT sem validar a assinatura.
 
-    O provedor de identidade carrega a sessão de login na query string e a assertion no
-    corpo, portanto só são reportados o host, o caminho, o status, o título da página e
-    os nomes dos campos do formulário.
+    A assinatura é problema de quem recebe o token; o cliente só precisa saber de
+    quem ele é e quando expira.
     """
-    url = URL(response.url)
-    title = _PAGE_TITLE.search(response.text)
-    fields = ", ".join(sorted(_parse_hidden_inputs(response.text))) or "none"
+    try:
+        payload = token.split(".")[1]
+        decoded = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
+    except (IndexError, ValueError, binascii.Error) as exception:
+        msg = f"Failed to read the token: {exception}"
+        raise EnelSpApiClientError(msg) from exception
+    return cast("EnelSpTokenClaims", _parse_json_object(decoded.decode(), "a token"))
+
+
+def _random_url_safe_text(byte_count: int) -> str:
+    """Gera um texto aleatório em base64url sem preenchimento."""
     return (
-        f"{url.host}{url.path} (HTTP {response.status}, title "
-        f"{html.unescape(title.group(1)).strip()!r}, fields: {fields})"
-        if title
-        else f"{url.host}{url.path} (HTTP {response.status}, fields: {fields})"
+        base64.urlsafe_b64encode(secrets.token_bytes(byte_count)).rstrip(b"=").decode()
     )
 
 
-def _has_saml_response(page: str) -> bool:
-    """Indica se uma página do provedor de identidade traz um formulário SAML."""
-    return _SAML_RESPONSE_FIELD in _parse_hidden_inputs(page)
+def _code_challenge(code_verifier: str) -> str:
+    """Deriva o ``code_challenge`` S256 do PKCE a partir do ``code_verifier``."""
+    digest = hashlib.sha256(code_verifier.encode()).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def _describe_redirect(response: EnelSpHttpResponse) -> str:
+    """Resume uma resposta inesperada do provedor sem vazar a query string."""
+    target = URL(response.location)
+    destination = f"{target.host}{target.path}" if response.location else "nowhere"
+    return f"HTTP {response.status} to {destination}"
 
 
 def _service_timestamp() -> str:
-    """Retorna o timestamp da requisição no formato que o front-end do portal envia."""
+    """Retorna o timestamp da requisição no formato que os serviços esperam."""
     return (
         datetime.now(tz=UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     )
@@ -187,20 +190,20 @@ def _installation_from_row(row: EnelSpInstallationRow) -> EnelSpInstallation:
     )
 
 
-def _account_from_current_user(user: EnelSpCurrentUser) -> EnelSpAccount:
-    """Monta a conta a partir do cadastro do usuário atual do portal."""
+def _account_from_login(enel_id: str, body: EnelSpServiceBody) -> EnelSpAccount:
+    """Monta a conta a partir do cadastro que o ``getloginv2`` retorna."""
     installations = tuple(
         _installation_from_row(row)
-        for row in user.get("ET_INST") or []
+        for row in body.get("ET_INST") or []
         if row.get("ANLAGE")
     )
     name = " ".join(
-        part for part in (user.get("E_NOME", ""), user.get("E_SOBRENOME", "")) if part
+        part for part in (body.get("E_NOME", ""), body.get("E_SOBRENOME", "")) if part
     )
     return EnelSpAccount(
-        enel_id=user.get("enel_id", ""),
+        enel_id=enel_id,
         name=name,
-        tariff_flag=EnelSpTariffFlag.from_portal(user.get("E_BANDEIRA", "")),
+        tariff_flag=EnelSpTariffFlag.from_portal(body.get("E_BANDEIRA", "")),
         installations=installations,
     )
 
@@ -263,15 +266,16 @@ def _composition_from_row(row: EnelSpCompositionRow) -> EnelSpBillComposition | 
 
 class EnelSpApiClient:
     """
-    Cliente da área do cliente da Enel São Paulo.
+    Cliente da API do app oficial da Enel São Paulo.
 
-    O login passa pelo provedor de identidade SAML da Enel: o provedor inicia uma sessão
-    de login, as credenciais são enviadas ao endpoint ``commonauth`` e a assertion SAML
-    que ele devolve é entregue ao portal, que então responde ``currentuser`` com o
-    cadastro do cliente e o bearer token que os serviços apoiados no SAP esperam no
-    cabeçalho ``enel-jwt-token``. Qualquer 401 posterior significa que uma dessas
-    sessões expirou, e os métodos públicos fazem login de novo uma vez antes de
-    desistir.
+    O login é o OIDC com PKCE do app em ``accounts.enel.com``: as credenciais vão ao
+    ``commonauth`` e o provedor redireciona ao deep link do app com o código de
+    autorização, que vira um ``id_token`` e um ``refresh_token``. O ``id_token`` é
+    trocado pelo ``enel-jwt-token`` que os serviços apoiados no SAP esperam, e o
+    ``getloginv2`` transforma o ``enelId`` (o ``sub`` do ``id_token``) no cadastro do
+    cliente com as instalações. Os tokens valem cerca de uma hora; o
+    ``refresh_token``, que gira a cada uso, os renova sem passar pelo provedor de
+    identidade de novo, e a senha só volta a ser usada quando ele deixa de valer.
     """
 
     def __init__(
@@ -285,77 +289,138 @@ class EnelSpApiClient:
         self._password = password
         self._session = session
         self._session_id = str(uuid4())
-        self._token: str | None = None
-        self._environment: EnelSpEnvironment | None = None
+        self._refresh_token: str | None = None
+        self._enel_id = ""
+        self._services_token: str | None = None
+        self._services_token_expires_at = 0.0
         self._login_lock = asyncio.Lock()
 
     async def async_login(self) -> EnelSpAccount:
-        """Faz login pelo provedor de identidade e carrega o cadastro do cliente."""
+        """Faz login com as credenciais e carrega o cadastro do cliente."""
         async with self._login_lock:
-            return await self._async_login()
-
-    async def _async_login(self) -> EnelSpAccount:
-        """Percorre o SAML; duas chamadas concorrentes misturariam os cookies dele."""
-        landing = await self._request(
-            f"{ACCOUNTS_BASE_URL}/samlsso?spEntityID={SAML_SERVICE_PROVIDER}"
-        )
-        saml_page = (
-            landing.text
-            if _has_saml_response(landing.text)
-            else await self._async_authenticate(landing)
-        )
-        await self._async_deliver_saml_response(saml_page)
-        try:
-            account = await self._async_load_current_user()
-        except EnelSpApiClientAuthenticationError as exception:
-            msg = "Failed to log in: the portal did not accept the SAML session"
-            raise EnelSpApiClientError(msg) from exception
-        LOGGER.debug("Logged in to the Enel portal")
-        return account
+            await self._async_open_services_session(
+                await self._async_log_in_with_password()
+            )
+        return await self._async_with_services_session(self._async_load_account)
 
     async def async_get_account(self) -> EnelSpAccount:
-        """Retorna o cadastro do cliente, fazendo login quando a sessão expirou."""
-        if self._token is None:
-            return await self.async_login()
-        try:
-            return await self._async_load_current_user()
-        except EnelSpApiClientAuthenticationError:
-            LOGGER.debug("Portal session expired; logging in again")
-            return await self.async_login()
+        """Retorna o cadastro do cliente, renovando a sessão quando ela expirou."""
+        return await self._async_with_services_session(self._async_load_account)
 
     async def async_get_bills(
         self, installation: EnelSpInstallation
     ) -> tuple[EnelSpBill, ...]:
         """Retorna os meses faturados de uma instalação, do mais antigo ao mais novo."""
-        if self._token is None:
-            await self.async_login()
-        try:
-            return await self._async_fetch_bills(installation)
-        except EnelSpApiClientAuthenticationError:
-            LOGGER.debug("Services token expired; logging in again")
-            await self.async_login()
-            return await self._async_fetch_bills(installation)
+        return await self._async_with_services_session(
+            lambda: self._async_fetch_bills(installation)
+        )
 
     async def async_get_bill_compositions(
         self, installation: EnelSpInstallation
     ) -> tuple[EnelSpBillComposition, ...]:
         """Retorna as parcelas que compõem o valor de cada conta da instalação."""
-        if self._token is None:
-            await self.async_login()
-        try:
-            return await self._async_fetch_bill_compositions(installation)
-        except EnelSpApiClientAuthenticationError:
-            LOGGER.debug("Services token expired; logging in again")
-            await self.async_login()
-            return await self._async_fetch_bill_compositions(installation)
+        return await self._async_with_services_session(
+            lambda: self._async_fetch_bill_compositions(installation)
+        )
 
-    async def _async_authenticate(self, landing: EnelSpHttpResponse) -> str:
-        """Envia as credenciais ao provedor de identidade e retorna a resposta dele."""
-        session_data_key = URL(landing.url).query.get("sessionDataKey")
+    async def _async_with_services_session[T](
+        self, call: Callable[[], Awaitable[T]]
+    ) -> T:
+        """
+        Executa uma chamada aos serviços com um token válido.
+
+        Um 401 com um token recém-emitido não diz nada sobre as credenciais, então a
+        segunda recusa vira um erro comum da API e não abre o reauth.
+        """
+        await self._async_ensure_services_session(force=False)
+        try:
+            return await call()
+        except EnelSpApiClientAuthenticationError:
+            LOGGER.debug("Services token rejected; renewing the session")
+        await self._async_ensure_services_session(force=True)
+        try:
+            return await call()
+        except EnelSpApiClientAuthenticationError as exception:
+            msg = "Failed to call the services: a fresh token was rejected"
+            raise EnelSpApiClientError(msg) from exception
+
+    async def _async_ensure_services_session(self, *, force: bool) -> None:
+        """Renova o ``enel-jwt-token`` quando ele expirou ou foi recusado."""
+        async with self._login_lock:
+            if not force and self._services_token_is_valid():
+                return
+            await self._async_open_services_session(await self._async_renew_id_token())
+
+    def _services_token_is_valid(self) -> bool:
+        """Indica se há um ``enel-jwt-token`` longe de expirar."""
+        return (
+            self._services_token is not None
+            and time.time() < self._services_token_expires_at
+        )
+
+    async def _async_renew_id_token(self) -> str:
+        """
+        Obtém um ``id_token`` novo, pelo ``refresh_token`` quando há um.
+
+        O provedor recusa um ``refresh_token`` vencido com um 400 que não se distingue
+        de outras falhas, então qualquer erro na renovação cai no login com a senha.
+        """
+        if self._refresh_token is not None:
+            try:
+                return await self._async_refresh_id_token(self._refresh_token)
+            except EnelSpApiClientError as exception:
+                LOGGER.debug("Refresh token rejected; logging in again: %s", exception)
+                self._refresh_token = None
+        return await self._async_log_in_with_password()
+
+    async def _async_log_in_with_password(self) -> str:
+        """Percorre o OIDC do app com as credenciais e retorna o ``id_token``."""
+        code_verifier = _random_url_safe_text(48)
+        state = _random_url_safe_text(16)
+        authorize_url = URL(f"{ACCOUNTS_BASE_URL}/oauth2/authorize").with_query(
+            response_type="code",
+            client_id=APP_OIDC_CLIENT_ID,
+            scope="openid",
+            redirect_uri=APP_REDIRECT_URI,
+            code_challenge_method="S256",
+            code_challenge=_code_challenge(code_verifier),
+            state=state,
+            nonce=_random_url_safe_text(16),
+        )
+        landing = await self._request(str(authorize_url))
+        redirect = (
+            landing
+            if landing.location.startswith(APP_REDIRECT_URI)
+            else await self._async_submit_credentials(landing)
+        )
+        authorization = URL(
+            redirect.location.replace(APP_REDIRECT_URI, "https://app.invalid/", 1)
+        ).query
+        code = authorization.get("code")
+        if not code or authorization.get("state") != state:
+            msg = "Failed to log in: the identity provider returned no valid code"
+            raise EnelSpApiClientError(msg)
+        tokens = await self._async_request_user_tokens(
+            "tokenUid/Get",
+            {
+                "Source_Channel": APP_SOURCE_CHANNEL,
+                "code": code,
+                "redirect_uri": APP_REDIRECT_URI,
+                "code_verifier": code_verifier,
+            },
+        )
+        LOGGER.debug("Logged in to the Enel identity provider")
+        return tokens
+
+    async def _async_submit_credentials(
+        self, landing: EnelSpHttpResponse
+    ) -> EnelSpHttpResponse:
+        """Envia as credenciais e segue o provedor até o deep link do app."""
+        session_data_key = URL(landing.location).query.get("sessionDataKey")
         if not session_data_key:
             msg = (
                 "Failed to log in: the identity provider did not start a session, "
-                f"got {_describe_page(landing)}"
+                f"got {_describe_redirect(landing)}"
             )
             raise EnelSpApiClientError(msg)
         reply = await self._request(
@@ -367,47 +432,93 @@ class EnelSpApiClient:
                 "tocommonauth": "true",
             },
         )
-        if _has_saml_response(reply.text):
-            return reply.text
-        if _AUTH_FAILURE_QUERY in URL(reply.url).query or "login" in reply.url:
+        if _AUTH_FAILURE_QUERY in URL(reply.location).query:
             msg = "Failed to log in: the identity provider rejected the credentials"
             raise EnelSpApiClientAuthenticationError(msg)
+        for _ in range(_MAX_AUTHORIZATION_REDIRECTS):
+            if reply.location.startswith(APP_REDIRECT_URI):
+                return reply
+            if URL(reply.location).host != URL(ACCOUNTS_BASE_URL).host:
+                break
+            reply = await self._request(reply.location)
         msg = (
-            "Failed to log in: no SAML response in the identity provider reply, "
-            f"got {_describe_page(reply)}"
+            "Failed to log in: the identity provider did not return to the app, "
+            f"got {_describe_redirect(reply)}"
         )
         raise EnelSpApiClientError(msg)
 
-    async def _async_deliver_saml_response(self, page: str) -> None:
-        """
-        Envia a assertion SAML ao portal para que ele abra a própria sessão.
+    async def _async_refresh_id_token(self, refresh_token: str) -> str:
+        """Troca o ``refresh_token`` por um ``id_token`` novo, sem as credenciais."""
+        id_token = await self._async_request_user_tokens(
+            "refreshTokenUid/Get",
+            {
+                "refresh_token": refresh_token,
+                "redirect_uri": APP_REDIRECT_URI,
+                "Source_Channel": APP_SOURCE_CHANNEL,
+            },
+        )
+        LOGGER.debug("Refreshed the Enel identity token")
+        return id_token
 
-        O formulário do provedor de identidade aponta para ``login.html``, que recusa o
-        POST com 403; quem consome a assertion e grava os cookies da sessão é o
-        ``saml_login`` do site, então o destino do formulário é ignorado.
+    async def _async_request_user_tokens(self, path: str, body: JsonObject) -> str:
         """
-        await self._request(
-            f"{PORTAL_BASE_URL}/{PORTAL_SITE}/saml_login",
-            data=_parse_hidden_inputs(page),
+        Pede os tokens do usuário e guarda o ``refresh_token`` que veio junto.
+
+        O ``refresh_token`` gira a cada uso e o anterior deixa de valer, então o
+        novo é guardado antes de qualquer outra coisa.
+        """
+        try:
+            reply = await self._request(f"{IDENTITY_GATEWAY_URL}/{path}", json=body)
+        except EnelSpApiClientAuthenticationError as exception:
+            msg = f"Failed to obtain the user tokens: {exception}"
+            raise EnelSpApiClientError(msg) from exception
+        tokens = cast(
+            "EnelSpUserTokens", _parse_json_object(reply.text, "the user tokens")
+        )
+        id_token = tokens.get("id_token")
+        if not id_token:
+            msg = "Failed to obtain the user tokens: no id_token"
+            raise EnelSpApiClientError(msg)
+        self._refresh_token = tokens.get("refresh_token") or None
+        return id_token
+
+    async def _async_open_services_session(self, id_token: str) -> None:
+        """Troca o ``id_token`` pelo ``enel-jwt-token`` dos serviços."""
+        self._enel_id = _token_claims(id_token).get("sub", "")
+        try:
+            reply = await self._request(
+                f"{SERVICES_BASE_URL}/exp-autenticar-aux-pro/api/token",
+                json={"jwks-base64": id_token},
+                headers={
+                    "client_id": APP_SERVICES_CLIENT_ID,
+                    "client_secret": APP_SERVICES_CLIENT_SECRET,
+                },
+            )
+        except EnelSpApiClientAuthenticationError as exception:
+            msg = f"Failed to open the services session: {exception}"
+            raise EnelSpApiClientError(msg) from exception
+        token = cast(
+            "EnelSpServicesToken",
+            _parse_json_object(reply.text, "the services token"),
+        ).get("access_token")
+        if not token:
+            msg = "Failed to open the services session: no access_token"
+            raise EnelSpApiClientError(msg)
+        self._services_token = token
+        self._services_token_expires_at = (
+            _token_claims(token).get("exp", 0) - _TOKEN_EXPIRY_MARGIN_SECONDS
         )
 
-    async def _async_load_current_user(self) -> EnelSpAccount:
-        """Lê do portal o cadastro do cliente e o token dos serviços."""
-        reply = await self._request(
-            f"{PORTAL_BASE_URL}/bin/enel-br/{PORTAL_SITE}/currentuser",
-            json={},
-            headers={"sid": self._session_id},
+    async def _async_load_account(self) -> EnelSpAccount:
+        """Lê o cadastro do cliente, com as instalações e a bandeira tarifária."""
+        body = await self._async_call_service(
+            gateway="exp-portalsp-pro",
+            path="getloginv2",
+            functionality="getloginv2",
+            request_body={"I_ENELID": self._enel_id, "I_BANDEIRA": _REQUESTED_FLAG},
+            what="the account",
         )
-        parsed = cast(
-            "EnelSpCurrentUserResponse",
-            _parse_json_object(reply.text, "the current user"),
-        )
-        user = parsed.get("currentUser")
-        if not user or not user.get("access_token"):
-            msg = "Failed to load the current user: the portal has no session"
-            raise EnelSpApiClientAuthenticationError(msg)
-        self._token = user["access_token"]
-        return _account_from_current_user(user)
+        return _account_from_login(self._enel_id, body)
 
     async def _async_fetch_bills(
         self, installation: EnelSpInstallation
@@ -421,7 +532,7 @@ class EnelSpApiClient:
         última vez e as contas novas nunca aparecem.
         """
         await self._async_call_service(
-            gateway="portalSPUri",
+            gateway="exp-portalsp-pro",
             path="showBills",
             functionality="showbills",
             request_body={
@@ -433,7 +544,7 @@ class EnelSpApiClient:
             what="the bills",
         )
         body = await self._async_call_service(
-            gateway="portalSPUri",
+            gateway="exp-portalsp-pro",
             path="usagehistory",
             functionality="usagehistory",
             request_body={
@@ -450,7 +561,7 @@ class EnelSpApiClient:
     ) -> tuple[EnelSpBillComposition, ...]:
         """Chama o serviço de composição das contas para uma instalação."""
         body = await self._async_call_service(
-            gateway="portalWEBUri",
+            gateway="exp-portalweb-pro",
             path="validatecomposicaofatura",
             functionality="getIndicadores",
             request_body={"I_COD_SERV": "HF", **_installation_keys(installation)},
@@ -472,23 +583,24 @@ class EnelSpApiClient:
         what: str,
     ) -> EnelSpServiceBody:
         """Chama um serviço apoiado no SAP e retorna o corpo da resposta de sucesso."""
+        request_id = str(uuid4())
         payload: JsonObject = {
             "Header": {
                 "Funcionalidad": functionality,
                 "CodSistema": _WEB_SYSTEM,
                 "SistemaOrigen": _WEB_SYSTEM,
                 "FechaHora": _service_timestamp(),
+                "IdPeticion": request_id,
             },
             "Body": {"I_CANAL": _CHANNEL, **request_body},
         }
         reply = await self._request(
-            f"{await self._async_gateway_url(gateway)}/{path}",
+            f"{SERVICES_BASE_URL}/{gateway}/api/{path}",
             json=payload,
             headers={
-                "enel-jwt-token": self._token or "",
-                "SID": self._session_id,
-                "CLIENT_IP": _CLIENT_IP_PLACEHOLDER,
-                "Accept": "application/json, text/plain, */*",
+                "enel-jwt-token": self._services_token or "",
+                "tid": request_id,
+                "sid": self._session_id,
             },
         )
         response = cast(
@@ -504,25 +616,6 @@ class EnelSpApiClient:
             raise EnelSpApiClientError(msg)
         return service_body
 
-    async def _async_gateway_url(self, gateway: _Gateway) -> str:
-        """Resolve o endereço de um gateway pela configuração do site do portal."""
-        if self._environment is None:
-            reply = await self._request(
-                f"{PORTAL_BASE_URL}/bin/enel-br/{PORTAL_SITE}/environment"
-            )
-            match = _SITE_CONFIG_OBJECT.search(reply.text)
-            self._environment = cast(
-                "EnelSpEnvironment",
-                _parse_json_object(
-                    match.group(0) if match else "", "the site configuration"
-                ),
-            )
-        gateway_url = self._environment.get(gateway)
-        if not gateway_url:
-            msg = f"Failed to read the site configuration: no {gateway} gateway"
-            raise EnelSpApiClientError(msg)
-        return gateway_url.rstrip("/")
-
     async def _request(
         self,
         url: str,
@@ -531,7 +624,12 @@ class EnelSpApiClient:
         json: Mapping[str, JsonValue] | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> EnelSpHttpResponse:
-        """Executa um POST quando há corpo, senão um GET, e guarda o resultado."""
+        """
+        Executa um POST quando há corpo, senão um GET, sem seguir redirecionamentos.
+
+        O provedor de identidade termina num deep link ``enelfd://`` que nenhum
+        cliente HTTP abre, então os redirecionamentos são seguidos à mão.
+        """
         method = "get" if data is None and json is None else "post"
         try:
             async with asyncio.timeout(_REQUEST_TIMEOUT_SECONDS):
@@ -540,12 +638,13 @@ class EnelSpApiClient:
                     url=url,
                     data=data,
                     json=json,
-                    headers={**_BROWSER_HEADERS, **(headers or {})},
+                    headers={**_APP_HEADERS, **(headers or {})},
+                    allow_redirects=False,
                 )
                 _verify_response_or_raise(response)
                 return EnelSpHttpResponse(
                     status=response.status,
-                    url=str(response.url),
+                    location=response.headers.get("Location", ""),
                     text=await response.text(),
                 )
 

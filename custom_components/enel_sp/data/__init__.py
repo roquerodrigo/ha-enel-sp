@@ -13,12 +13,10 @@ from .bill_composition import EnelSpBillComposition
 from .bill_status import EnelSpBillStatus
 from .composition_row import EnelSpCompositionRow
 from .config_data import EnelSpConfigData
-from .current_user import EnelSpCurrentUser, EnelSpCurrentUserResponse
 from .diagnostics_entry import EnelSpDiagnosticsEntry
 from .diagnostics_payload import EnelSpDiagnosticsPayload
 from .energy_price import EnelSpEnergyPrice
 from .energy_price_source import EnelSpEnergyPriceSource
-from .environment import EnelSpEnvironment
 from .history_row import EnelSpHistoryRow
 from .http_response import EnelSpHttpResponse
 from .installation import EnelSpInstallation
@@ -28,9 +26,12 @@ from .options_data import EnelSpOptionsData
 from .payload import EnelSpPayload
 from .runtime import EnelSpData
 from .service_response import EnelSpServiceBody, EnelSpServiceResponse
+from .services_token import EnelSpServicesToken
 from .tariff_catalog import EnelSpTariffCatalog
 from .tariff_flag import EnelSpTariffFlag
 from .tax_rates import EnelSpTaxRates
+from .token_claims import EnelSpTokenClaims
+from .user_tokens import EnelSpUserTokens
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -54,14 +55,11 @@ __all__ = [
     "EnelSpCompositionRow",
     "EnelSpConfigData",
     "EnelSpConfigEntry",
-    "EnelSpCurrentUser",
-    "EnelSpCurrentUserResponse",
     "EnelSpData",
     "EnelSpDiagnosticsEntry",
     "EnelSpDiagnosticsPayload",
     "EnelSpEnergyPrice",
     "EnelSpEnergyPriceSource",
-    "EnelSpEnvironment",
     "EnelSpHistoryRow",
     "EnelSpHttpResponse",
     "EnelSpInstallation",
@@ -71,10 +69,13 @@ __all__ = [
     "EnelSpPayload",
     "EnelSpServiceBody",
     "EnelSpServiceResponse",
+    "EnelSpServicesToken",
     "EnelSpTariffCatalog",
     "EnelSpTariffFlag",
     "EnelSpTariffSeries",
     "EnelSpTaxRates",
+    "EnelSpTokenClaims",
+    "EnelSpUserTokens",
     "JsonObject",
     "JsonPrimitive",
     "JsonValue",

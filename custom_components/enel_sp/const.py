@@ -10,9 +10,15 @@ DOMAIN = "enel_sp"
 ATTRIBUTION = "Data provided by Enel Distribuição São Paulo"
 
 ACCOUNTS_BASE_URL = "https://accounts.enel.com"
-PORTAL_BASE_URL = "https://www.enel.com.br"
-PORTAL_SITE = "pt-saopaulo"
-SAML_SERVICE_PROVIDER = "ENEL_SP_WEB_BRA"
+IDENTITY_GATEWAY_URL = "https://exp-generate-token-pro.de-c1.eu1.cloudhub.io/api"
+SERVICES_BASE_URL = "https://integration-latam-prod.enel.com"
+APP_OIDC_CLIENT_ID = "dtp9FgNPJbCFF4jQVP0QwbyFk54a"
+APP_REDIRECT_URI = "enelfd://socialwebview"
+APP_SOURCE_CHANNEL = "ENEL_SP_APP_BRA"
+# Credenciais públicas embutidas no app oficial; não identificam o cliente.
+APP_SERVICES_CLIENT_ID = "df3574623a724c829ec2343572291180"
+APP_SERVICES_CLIENT_SECRET = "a34cc0826c7047c5851DaA837A0979Ca"  # noqa: S105
+
 CURRENCY_BRAZILIAN_REAL = "BRL"
 ENERGY_PRICE_UNIT = f"{CURRENCY_BRAZILIAN_REAL}/kWh"
 

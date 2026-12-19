@@ -49,7 +49,7 @@ async def async_setup_entry(
         client=EnelSpAneelApiClient(async_get_clientsession(hass)),
         config_entry=entry,
     )
-    # O provedor de identidade e o portal autenticam por cookies, então a
+    # O provedor de identidade guarda a sessão de login em cookies, então a
     # entry precisa de uma sessão com cookie jar próprio em vez da
     # compartilhada; o Home Assistant a desvincula quando a entry é descarregada.
     entry.runtime_data = EnelSpData(

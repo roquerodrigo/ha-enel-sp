@@ -1,4 +1,4 @@
-"""Envelope tipado compartilhado pelos serviços do portal apoiados no SAP."""
+"""Envelope tipado compartilhado pelos serviços apoiados no SAP."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, TypedDict
 if TYPE_CHECKING:
     from .composition_row import EnelSpCompositionRow
     from .history_row import EnelSpHistoryRow
+    from .installation_row import EnelSpInstallationRow
 
 
 class EnelSpServiceBody(TypedDict, total=False):
@@ -15,6 +16,10 @@ class EnelSpServiceBody(TypedDict, total=False):
     E_RESULT: str
     E_MSG: str
     DescripcionResultado: str
+    E_NOME: str
+    E_SOBRENOME: str
+    E_BANDEIRA: str
+    ET_INST: list[EnelSpInstallationRow] | None
     ET_HISTORICO: list[EnelSpHistoryRow] | None
     ET_COMPOSICAO: list[EnelSpCompositionRow] | None
 
