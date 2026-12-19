@@ -15,6 +15,9 @@
             },
             "energy_price": {
                 "default": "mdi:cash-clock"
+            },
+            "last_portal_query": {
+                "default": "mdi:cloud-check-outline"
             }
         }
     }

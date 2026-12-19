@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
@@ -158,6 +158,7 @@ AUGUST_COMPOSITION = EnelSpBillComposition(
 )
 COMPOSITIONS = (AUGUST_COMPOSITION,)
 AUGUST_PIS_COFINS_RATE = (64.25 - 52.33) / (290.72 - 52.33)
+FETCHED_AT = datetime(2026, 9, 1, 12, 30, tzinfo=UTC)
 ACCOUNT = EnelSpAccount(
     enel_id="6f1a2b3c-0000-4000-8000-000000000000",
     name="Maria Silva",
@@ -177,6 +178,7 @@ def sample_payload() -> EnelSpPayload:
                 compositions=COMPOSITIONS,
             ),
         },
+        fetched_at=FETCHED_AT,
     )
 
 

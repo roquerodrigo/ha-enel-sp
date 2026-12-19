@@ -90,6 +90,9 @@
             },
             "energy_price": {
                 "name": "Preço da energia"
+            },
+            "last_portal_query": {
+                "name": "Última consulta ao portal"
             }
         }
     },

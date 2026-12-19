@@ -99,6 +99,7 @@ class EnelSpDataUpdateCoordinator(DataUpdateCoordinator["EnelSpPayload"]):
         return EnelSpPayload(
             account=account,
             installations={data.installation.number: data for data in installations},
+            fetched_at=dt_util.utcnow(),
         )
 
     async def _fetch_installation(

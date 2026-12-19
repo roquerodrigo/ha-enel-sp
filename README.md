@@ -109,6 +109,7 @@ visível se você o renomear no Home Assistant. Todas as entidades são sensores
 | Contas em aberto    | Número de contas                                     | Quantas contas ainda não constam como pagas                   |
 | Bandeira tarifária  | Verde, Amarela, Vermelha patamar 1, Vermelha patamar 2 ou Desconhecida | A bandeira em vigor informada pela Enel     |
 | Preço da energia    | BRL/kWh                                              | Quanto custa cada kWh consumido agora, com bandeira e tributos |
+| Última consulta ao portal | Data e hora                                    | Quando a Enel entregou os dados exibidos (fica entre os sensores de diagnóstico do dispositivo) |
 
 Os atributos trazem mais detalhes, úteis em templates e automações:
 
@@ -120,6 +121,11 @@ Os atributos trazem mais detalhes, úteis em templates e automações:
 - Situação da conta: `portal_status`, o texto exatamente como o site da Enel
   mostra.
 - Preço da energia: cada parcela do preço, descrita em Como funciona, abaixo.
+
+Se a Enel ficar fora do ar, os sensores continuam com os últimos valores
+conhecidos por até 24 horas; a Última consulta ao portal para no momento em
+que esses valores foram obtidos, e é por ela que se percebe que os dados estão
+desatualizados.
 
 Uma unidade consumidora nova na sua conta aparece sozinha, sem reiniciar. Uma
 que deixa de aparecer no site da Enel fica indisponível, e você pode excluir o

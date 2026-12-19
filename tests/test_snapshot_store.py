@@ -34,6 +34,21 @@ async def test_bill_without_due_date_round_trips(hass, sample_payload):
     assert await EnelSpSnapshotStore(hass, "eid").async_load() == payload
 
 
+async def test_payload_without_query_time_round_trips(hass, sample_payload):
+    payload = replace(sample_payload, fetched_at=None)
+    await EnelSpSnapshotStore(hass, "eid").async_save(payload)
+    assert await EnelSpSnapshotStore(hass, "eid").async_load() == payload
+
+
+async def test_payload_saved_before_the_query_time_is_restored(
+    hass, hass_storage, sample_payload
+):
+    await EnelSpSnapshotStore(hass, "eid").async_save(sample_payload)
+    del hass_storage[f"{DOMAIN}.eid"]["data"]["fetched_at"]
+    restored = await EnelSpSnapshotStore(hass, "eid").async_load()
+    assert restored == replace(sample_payload, fetched_at=None)
+
+
 async def test_payload_is_saved_per_entry(hass, hass_storage, sample_payload):
     await EnelSpSnapshotStore(hass, "eid").async_save(sample_payload)
     assert f"{DOMAIN}.eid" in hass_storage
