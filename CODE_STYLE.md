@@ -249,16 +249,16 @@ estreitamento deliberado — veja `config_flow.py` para o exemplo canônico.
     `UpdateFailed` quando puderem carregar tokens; converta para uma mensagem
     sanitizada no cliente da API.
 
-## Config / options / repairs / diagnostics
+## Config / options / diagnostics
 
 - `config_flow.py` contém os passos `user`, `reauth`, `reauth_confirm` e
   `reconfigure`, todos compartilhando um único helper `_validate` e um único
   construtor `_credentials_schema`.
 - `options_flow.py` contém a única classe `EnelSpOptionsFlow`. Novas chaves de
   opções entram no TypedDict `EnelSpOptionsData`, em `data/options_data.py`.
-- `repairs.py` expõe `async_create_fix_flow`. Helpers de exemplo como
-  `async_raise_deprecated_api_issue` mostram como registrar issues a partir de
-  qualquer ponto da integração.
+- Não há plataforma de Repairs. Ela só entra junto com um problema real que a
+  integração detecte: `repairs.py` com o `async_create_fix_flow` e as strings
+  da issue em `issues.<issue_id>` nos arquivos de tradução.
 - `diagnostics.py` retorna `EnelSpDiagnosticsPayload`. As chaves sensíveis
   entram na constante `TO_REDACT: frozenset[str]`.
 
@@ -267,7 +267,7 @@ estreitamento deliberado — veja `config_flow.py` para o exemplo canônico.
 - Dois locales: `en.json` e `pt-BR.json`. `tests/test_translations.py`
   parametriza todos os locales e falha se os conjuntos de chaves aninhadas
   divergirem.
-- As strings de issues ficam em `issues.<issue_id>`; as de opções, em
+- As strings de issues de Repairs ficam em `issues.<issue_id>`; as de opções, em
   `options.step.init.data`; as de fluxo, em `config.step.<step_id>`; os nomes
   das entidades, em `entity.<platform>.<key>.name`.
 
