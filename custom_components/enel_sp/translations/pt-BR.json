@@ -3,9 +3,9 @@
         "step": {
             "user": {
                 "title": "Configurar Enel São Paulo",
-                "description": "Informe as credenciais que você usa na área do cliente da Enel São Paulo (e-mail, CPF ou celular e senha).",
+                "description": "Informe as credenciais que você usa na área do cliente da Enel São Paulo (e-mail ou celular e senha).",
                 "data": {
-                    "username": "E-mail, CPF ou celular",
+                    "username": "E-mail ou celular",
                     "password": "Senha"
                 }
             },
@@ -13,7 +13,7 @@
                 "title": "Re-autenticar Enel São Paulo",
                 "description": "O portal não aceita mais suas credenciais. Informe as credenciais atualizadas.",
                 "data": {
-                    "username": "E-mail, CPF ou celular",
+                    "username": "E-mail ou celular",
                     "password": "Senha"
                 }
             },
@@ -21,7 +21,7 @@
                 "title": "Reconfigurar Enel São Paulo",
                 "description": "Atualize as credenciais do portal para esta entrada.",
                 "data": {
-                    "username": "E-mail, CPF ou celular",
+                    "username": "E-mail ou celular",
                     "password": "Senha"
                 }
             }
