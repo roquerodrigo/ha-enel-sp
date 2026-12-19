@@ -3,9 +3,9 @@
         "step": {
             "user": {
                 "title": "Set up Enel São Paulo",
-                "description": "Enter the credentials you use on the Enel São Paulo customer area (e-mail, CPF or mobile number and password).",
+                "description": "Enter the credentials you use on the Enel São Paulo customer area (e-mail or mobile number and password).",
                 "data": {
-                    "username": "E-mail, CPF or mobile number",
+                    "username": "E-mail or mobile number",
                     "password": "Password"
                 }
             },
@@ -13,7 +13,7 @@
                 "title": "Re-authenticate Enel São Paulo",
                 "description": "The portal no longer accepts your credentials. Enter the updated credentials.",
                 "data": {
-                    "username": "E-mail, CPF or mobile number",
+                    "username": "E-mail or mobile number",
                     "password": "Password"
                 }
             },
@@ -21,7 +21,7 @@
                 "title": "Reconfigure Enel São Paulo",
                 "description": "Update the portal credentials for this entry.",
                 "data": {
-                    "username": "E-mail, CPF or mobile number",
+                    "username": "E-mail or mobile number",
                     "password": "Password"
                 }
             }
