@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from datetime import date
-from typing import TYPE_CHECKING, TypedDict, cast
+from datetime import date, datetime
+from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 from homeassistant.helpers.storage import Store
 
@@ -83,6 +83,7 @@ class _StoredAccount(TypedDict):
 class _StoredPayload(TypedDict):
     account: _StoredAccount
     installations: list[_StoredInstallationData]
+    fetched_at: NotRequired[str | None]
 
 
 class EnelSpSnapshotStore:
@@ -142,6 +143,7 @@ def _stored_from_payload(payload: EnelSpPayload) -> _StoredPayload:
             }
             for data in payload.installations.values()
         ],
+        "fetched_at": payload.fetched_at.isoformat() if payload.fetched_at else None,
     }
 
 
@@ -157,6 +159,7 @@ def _stored_from_bill(bill: EnelSpBill) -> _StoredBill:
 
 def _payload_from_stored(stored: _StoredPayload) -> EnelSpPayload:
     account = stored["account"]
+    fetched_at = stored.get("fetched_at")
     installations = (
         EnelSpInstallationData(
             installation=EnelSpInstallation(**data["installation"]),
@@ -179,6 +182,7 @@ def _payload_from_stored(stored: _StoredPayload) -> EnelSpPayload:
             ),
         ),
         installations={data.installation.number: data for data in installations},
+        fetched_at=datetime.fromisoformat(fetched_at) if fetched_at else None,
     )
 
 

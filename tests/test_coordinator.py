@@ -64,6 +64,21 @@ async def test_update_data_keys_active_installations_by_number(hass):
     client.async_get_bills.assert_awaited_once_with(ACTIVE_INSTALLATION)
 
 
+async def test_update_data_records_when_the_portal_answered(hass, freezer):
+    freezer.move_to("2026-09-01 12:30:00+00:00")
+    coord, _ = _make_coordinator(hass)
+    payload = await coord._async_update_data()
+    assert payload.fetched_at == dt_util.utcnow()
+
+
+async def test_last_known_data_keeps_when_the_portal_answered(hass, sample_payload):
+    coord, client = _make_coordinator(hass)
+    coord.data = sample_payload
+    client.async_get_account.side_effect = EnelSpApiClientError("blip")
+    payload = await coord._async_update_data()
+    assert payload.fetched_at == sample_payload.fetched_at
+
+
 async def test_update_data_imports_the_history(hass, importer):
     coord, _ = _make_coordinator(hass)
     payload = await coord._async_update_data()

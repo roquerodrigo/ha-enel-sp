@@ -90,6 +90,9 @@
             },
             "energy_price": {
                 "name": "Energy price"
+            },
+            "last_portal_query": {
+                "name": "Last portal query"
             }
         }
     },

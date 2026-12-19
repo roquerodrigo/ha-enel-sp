@@ -23,6 +23,9 @@ from custom_components.enel_sp.sensor.bill_consumption import (
 from custom_components.enel_sp.sensor.bill_due_date import EnelSpBillDueDateSensor
 from custom_components.enel_sp.sensor.bill_status import EnelSpBillStatusSensor
 from custom_components.enel_sp.sensor.energy_price import EnelSpEnergyPriceSensor
+from custom_components.enel_sp.sensor.last_portal_query import (
+    EnelSpLastPortalQuerySensor,
+)
 from custom_components.enel_sp.sensor.meter_reading import EnelSpMeterReadingSensor
 from custom_components.enel_sp.sensor.open_bills_amount import (
     EnelSpOpenBillsAmountSensor,
@@ -42,7 +45,7 @@ from .conftest import (
     SEPTEMBER_BANDEIRA_TARIFARIA,
 )
 
-SENSORS_PER_INSTALLATION = 9
+SENSORS_PER_INSTALLATION = 10
 
 
 def _coordinator(payload, catalog=CATALOG):
@@ -108,6 +111,27 @@ async def test_bill_status_and_flag_states(hass, setup_integration):
     assert status.attributes["options"] == ["paid", "open", "overdue", "unknown"]
     flag = _state_by_unique_id(hass, setup_integration, "0123456789_tariff_flag")
     assert flag.state == "yellow"
+
+
+async def test_last_portal_query_state(hass, setup_integration):
+    state = _state_by_unique_id(hass, setup_integration, "0123456789_last_portal_query")
+    assert dt_util.parse_datetime(state.state) is not None
+    assert state.attributes["device_class"] == "timestamp"
+    entry = er.async_get(hass).async_get(state.entity_id)
+    assert entry is not None
+    assert entry.entity_category == "diagnostic"
+
+
+def test_last_portal_query_reports_when_the_portal_answered(sample_payload):
+    sensor = EnelSpLastPortalQuerySensor(
+        _coordinator(sample_payload), ACTIVE_INSTALLATION
+    )
+    assert sensor.native_value == sample_payload.fetched_at
+
+
+def test_last_portal_query_without_payload_is_unknown():
+    sensor = EnelSpLastPortalQuerySensor(_coordinator(None), ACTIVE_INSTALLATION)
+    assert sensor.native_value is None
 
 
 async def test_devices_are_named_after_the_installation(hass, setup_integration):
