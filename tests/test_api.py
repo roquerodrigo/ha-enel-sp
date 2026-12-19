@@ -24,7 +24,11 @@ from custom_components.enel_sp.const import (
     IDENTITY_GATEWAY_URL,
     SERVICES_BASE_URL,
 )
-from custom_components.enel_sp.data import EnelSpBillStatus, EnelSpTariffFlag
+from custom_components.enel_sp.data import (
+    EnelSpBillStatus,
+    EnelSpTariffFlag,
+    EnelSpTokens,
+)
 from custom_components.enel_sp.exceptions import (
     EnelSpApiClientAuthenticationError,
     EnelSpApiClientCommunicationError,
@@ -299,6 +303,24 @@ def _client(fake: FakeEnel) -> EnelSpApiClient:
     session = MagicMock()
     session.request = AsyncMock(side_effect=fake.request)
     return EnelSpApiClient(username="user@example.com", password="p", session=session)
+
+
+def _client_with_tokens(fake: FakeEnel, tokens: EnelSpTokens | None):
+    session = MagicMock()
+    session.request = AsyncMock(side_effect=fake.request)
+    saved: list[EnelSpTokens] = []
+
+    async def _save(new_tokens: EnelSpTokens) -> None:
+        saved.append(new_tokens)
+
+    client = EnelSpApiClient(
+        username="user@example.com",
+        password="p",
+        session=session,
+        tokens=tokens,
+        on_tokens_changed=_save,
+    )
+    return client, saved
 
 
 def _failing_client(side_effect: BaseException) -> EnelSpApiClient:
@@ -597,6 +619,68 @@ async def test_concurrent_calls_open_one_session():
     client = EnelSpApiClient(username="user@example.com", password="p", session=session)
     await asyncio.gather(client.async_get_account(), client.async_get_account())
     assert fake.urls() == [*PASSWORD_LOGIN, LOGIN_URL, LOGIN_URL]
+
+
+async def test_saved_valid_session_skips_the_login():
+    fake = FakeEnel()
+    tokens = EnelSpTokens(
+        enel_id="saved-enel-id",
+        refresh_token="refresh-9",
+        services_token="saved.services.token",
+        services_token_expires_at=time.time() + 3600,
+    )
+    client, saved = _client_with_tokens(fake, tokens)
+    await client.async_get_account()
+    assert fake.urls() == [LOGIN_URL]
+    call = fake.calls_to(LOGIN_URL)[0]
+    assert call.headers["enel-jwt-token"] == "saved.services.token"
+    assert call.json["Body"]["I_ENELID"] == "saved-enel-id"
+    assert saved == []
+
+
+async def test_saved_expired_session_is_renewed_without_the_password():
+    fake = FakeEnel()
+    fake.valid_refresh_token = "refresh-9"
+    tokens = EnelSpTokens(
+        enel_id=ENEL_ID,
+        refresh_token="refresh-9",
+        services_token="old.services.token",
+        services_token_expires_at=time.time() - 1,
+    )
+    client, saved = _client_with_tokens(fake, tokens)
+    await client.async_get_account()
+    assert fake.urls() == [REFRESH_URL, SERVICES_TOKEN_URL, LOGIN_URL]
+    assert saved[-1].refresh_token == "refresh-1"
+    assert saved[-1].services_token != "old.services.token"
+
+
+async def test_rotated_refresh_token_is_saved_before_the_services_session():
+    fake = FakeEnel()
+    _override(fake, SERVICES_TOKEN_URL, _response("", status=500))
+    client, saved = _client_with_tokens(fake, None)
+    with pytest.raises(EnelSpApiClientCommunicationError):
+        await client.async_login()
+    assert saved == [EnelSpTokens(refresh_token="refresh-1")]
+
+
+async def test_login_saves_the_whole_session():
+    fake = FakeEnel()
+    client, saved = _client_with_tokens(fake, None)
+    await client.async_login()
+    assert saved[-1].enel_id == ENEL_ID
+    assert saved[-1].refresh_token == "refresh-1"
+    assert saved[-1].services_token is not None
+    assert saved[-1].services_token_expires_at > time.time()
+
+
+async def test_rejected_saved_refresh_token_is_dropped_and_replaced():
+    fake = FakeEnel()
+    tokens = EnelSpTokens(enel_id=ENEL_ID, refresh_token="revoked")
+    client, saved = _client_with_tokens(fake, tokens)
+    await client.async_get_account()
+    assert saved[0].refresh_token is None
+    assert saved[-1].refresh_token == "refresh-1"
+    assert len(fake.calls_to(COMMONAUTH_URL)) == 1
 
 
 async def test_get_account_reports_service_errors():

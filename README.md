@@ -184,9 +184,10 @@ as unidades consumidoras da conta, as contas de cada uma e a composição do
 valor delas. Isso acontece no intervalo de consulta, pela internet. As
 unidades que você não mantém mais na Enel são ignoradas.
 
-Os últimos dados ficam salvos no Home Assistant. Depois de um reinício, os
-sensores mostram os valores na hora, e o site da Enel é consultado em segundo
-plano. Se o site ficar fora do ar, os sensores mantêm os últimos valores por
+Os últimos dados e a sessão com a Enel ficam salvos no Home Assistant. Depois
+de um reinício, os sensores mostram os valores na hora, e o site da Enel é
+consultado em segundo plano, sem precisar entrar com a senha de novo. A senha
+só volta a ser usada quando a sessão salva deixa de valer. Se o site ficar fora do ar, os sensores mantêm os últimos valores por
 até 24 horas antes de ficarem indisponíveis.
 
 ### Preço da energia
