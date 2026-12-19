@@ -11,6 +11,7 @@ import re
 import secrets
 import socket
 import time
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Literal, cast
 from uuid import uuid4
@@ -36,6 +37,7 @@ from .data import (
     EnelSpHttpResponse,
     EnelSpInstallation,
     EnelSpTariffFlag,
+    EnelSpTokens,
 )
 from .exceptions import (
     EnelSpApiClientAuthenticationError,
@@ -273,9 +275,11 @@ class EnelSpApiClient:
     autorização, que vira um ``id_token`` e um ``refresh_token``. O ``id_token`` é
     trocado pelo ``enel-jwt-token`` que os serviços apoiados no SAP esperam, e o
     ``getloginv2`` transforma o ``enelId`` (o ``sub`` do ``id_token``) no cadastro do
-    cliente com as instalações. Os tokens valem cerca de uma hora; o
-    ``refresh_token``, que gira a cada uso, os renova sem passar pelo provedor de
+    cliente com as instalações. O ``enel-jwt-token`` vale quatro horas; o
+    ``refresh_token``, que gira a cada uso, o renova sem passar pelo provedor de
     identidade de novo, e a senha só volta a ser usada quando ele deixa de valer.
+    Cada troca de tokens é entregue a ``on_tokens_changed``, para que a sessão
+    sobreviva a reinícios.
     """
 
     def __init__(
@@ -283,16 +287,17 @@ class EnelSpApiClient:
         username: str,
         password: str,
         session: aiohttp.ClientSession,
+        *,
+        tokens: EnelSpTokens | None = None,
+        on_tokens_changed: Callable[[EnelSpTokens], Awaitable[None]] | None = None,
     ) -> None:
-        """Inicializa."""
+        """Inicializa, retomando a sessão de ``tokens`` quando houver."""
         self._username = username
         self._password = password
         self._session = session
         self._session_id = str(uuid4())
-        self._refresh_token: str | None = None
-        self._enel_id = ""
-        self._services_token: str | None = None
-        self._services_token_expires_at = 0.0
+        self._tokens = tokens or EnelSpTokens()
+        self._on_tokens_changed = on_tokens_changed
         self._login_lock = asyncio.Lock()
 
     async def async_login(self) -> EnelSpAccount:
@@ -354,8 +359,8 @@ class EnelSpApiClient:
     def _services_token_is_valid(self) -> bool:
         """Indica se há um ``enel-jwt-token`` longe de expirar."""
         return (
-            self._services_token is not None
-            and time.time() < self._services_token_expires_at
+            self._tokens.services_token is not None
+            and time.time() < self._tokens.services_token_expires_at
         )
 
     async def _async_renew_id_token(self) -> str:
@@ -365,12 +370,14 @@ class EnelSpApiClient:
         O provedor recusa um ``refresh_token`` vencido com um 400 que não se distingue
         de outras falhas, então qualquer erro na renovação cai no login com a senha.
         """
-        if self._refresh_token is not None:
+        if self._tokens.refresh_token is not None:
             try:
-                return await self._async_refresh_id_token(self._refresh_token)
+                return await self._async_refresh_id_token(self._tokens.refresh_token)
             except EnelSpApiClientError as exception:
                 LOGGER.debug("Refresh token rejected; logging in again: %s", exception)
-                self._refresh_token = None
+                await self._async_store_tokens(
+                    replace(self._tokens, refresh_token=None)
+                )
         return await self._async_log_in_with_password()
 
     async def _async_log_in_with_password(self) -> str:
@@ -479,12 +486,14 @@ class EnelSpApiClient:
         if not id_token:
             msg = "Failed to obtain the user tokens: no id_token"
             raise EnelSpApiClientError(msg)
-        self._refresh_token = tokens.get("refresh_token") or None
+        await self._async_store_tokens(
+            replace(self._tokens, refresh_token=tokens.get("refresh_token") or None)
+        )
         return id_token
 
     async def _async_open_services_session(self, id_token: str) -> None:
         """Troca o ``id_token`` pelo ``enel-jwt-token`` dos serviços."""
-        self._enel_id = _token_claims(id_token).get("sub", "")
+        enel_id = _token_claims(id_token).get("sub", "")
         try:
             reply = await self._request(
                 f"{SERVICES_BASE_URL}/exp-autenticar-aux-pro/api/token",
@@ -504,10 +513,22 @@ class EnelSpApiClient:
         if not token:
             msg = "Failed to open the services session: no access_token"
             raise EnelSpApiClientError(msg)
-        self._services_token = token
-        self._services_token_expires_at = (
-            _token_claims(token).get("exp", 0) - _TOKEN_EXPIRY_MARGIN_SECONDS
+        await self._async_store_tokens(
+            replace(
+                self._tokens,
+                enel_id=enel_id,
+                services_token=token,
+                services_token_expires_at=(
+                    _token_claims(token).get("exp", 0) - _TOKEN_EXPIRY_MARGIN_SECONDS
+                ),
+            )
         )
+
+    async def _async_store_tokens(self, tokens: EnelSpTokens) -> None:
+        """Adota os tokens novos e os entrega a quem guarda a sessão."""
+        self._tokens = tokens
+        if self._on_tokens_changed is not None:
+            await self._on_tokens_changed(tokens)
 
     async def _async_load_account(self) -> EnelSpAccount:
         """Lê o cadastro do cliente, com as instalações e a bandeira tarifária."""
@@ -515,10 +536,13 @@ class EnelSpApiClient:
             gateway="exp-portalsp-pro",
             path="getloginv2",
             functionality="getloginv2",
-            request_body={"I_ENELID": self._enel_id, "I_BANDEIRA": _REQUESTED_FLAG},
+            request_body={
+                "I_ENELID": self._tokens.enel_id,
+                "I_BANDEIRA": _REQUESTED_FLAG,
+            },
             what="the account",
         )
-        return _account_from_login(self._enel_id, body)
+        return _account_from_login(self._tokens.enel_id, body)
 
     async def _async_fetch_bills(
         self, installation: EnelSpInstallation
@@ -598,7 +622,7 @@ class EnelSpApiClient:
             f"{SERVICES_BASE_URL}/{gateway}/api/{path}",
             json=payload,
             headers={
-                "enel-jwt-token": self._services_token or "",
+                "enel-jwt-token": self._tokens.services_token or "",
                 "tid": request_id,
                 "sid": self._session_id,
             },

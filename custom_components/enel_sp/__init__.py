@@ -20,6 +20,7 @@ from .coordinator import EnelSpDataUpdateCoordinator
 from .data import EnelSpData
 from .snapshot_store import EnelSpSnapshotStore
 from .tariff_coordinator import EnelSpTariffUpdateCoordinator
+from .token_store import EnelSpTokenStore
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -49,6 +50,7 @@ async def async_setup_entry(
         client=EnelSpAneelApiClient(async_get_clientsession(hass)),
         config_entry=entry,
     )
+    token_store = EnelSpTokenStore(hass, entry.entry_id)
     # O provedor de identidade guarda a sessão de login em cookies, então a
     # entry precisa de uma sessão com cookie jar próprio em vez da
     # compartilhada; o Home Assistant a desvincula quando a entry é descarregada.
@@ -57,6 +59,8 @@ async def async_setup_entry(
             username=config["username"],
             password=config["password"],
             session=async_create_clientsession(hass),
+            tokens=await token_store.async_load(),
+            on_tokens_changed=token_store.async_save,
         ),
         integration=async_get_loaded_integration(hass, entry.domain),
         coordinator=coordinator,
@@ -89,8 +93,11 @@ async def async_remove_entry(
     hass: HomeAssistant,
     entry: EnelSpConfigEntry,
 ) -> None:
-    """Apaga os dados do portal salvos para a entry removida."""
-    await EnelSpSnapshotStore(hass, entry.entry_id).async_remove()
+    """Apaga os dados do portal e a sessão salvos para a entry removida."""
+    await asyncio.gather(
+        EnelSpSnapshotStore(hass, entry.entry_id).async_remove(),
+        EnelSpTokenStore(hass, entry.entry_id).async_remove(),
+    )
 
 
 async def async_reload_entry(

@@ -13,8 +13,10 @@ from custom_components.enel_sp import (
     async_remove_config_entry_device,
 )
 from custom_components.enel_sp.const import DEFAULT_SCAN_INTERVAL_SECONDS, DOMAIN
+from custom_components.enel_sp.data import EnelSpTokens
 from custom_components.enel_sp.exceptions import EnelSpApiClientError
 from custom_components.enel_sp.snapshot_store import EnelSpSnapshotStore
+from custom_components.enel_sp.token_store import EnelSpTokenStore
 
 
 async def test_setup_entry_loads_successfully(hass, setup_integration):
@@ -205,6 +207,33 @@ async def test_setup_entry_without_saved_data_retries_while_the_portal_is_down(
 async def test_remove_entry_deletes_the_saved_data(
     hass, hass_storage, setup_integration
 ):
+    await EnelSpTokenStore(hass, setup_integration.entry_id).async_save(
+        EnelSpTokens(refresh_token="refresh-1")
+    )
     await hass.config_entries.async_remove(setup_integration.entry_id)
     await hass.async_block_till_done()
     assert f"{DOMAIN}.{setup_integration.entry_id}" not in hass_storage
+    assert f"{DOMAIN}.{setup_integration.entry_id}.tokens" not in hass_storage
+
+
+async def test_setup_entry_resumes_the_saved_session(
+    recorder_mock, hass, mock_api_client, enable_custom_integrations
+):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"username": "user", "password": "pass"},
+        unique_id="user",
+    )
+    entry.add_to_hass(hass)
+    saved = EnelSpTokens(enel_id="e", refresh_token="refresh-1")
+    store = EnelSpTokenStore(hass, entry.entry_id)
+    await store.async_save(saved)
+    with patch("custom_components.enel_sp.EnelSpApiClient") as client_class:
+        client_class.return_value = mock_api_client
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    kwargs = client_class.call_args.kwargs
+    assert kwargs["tokens"] == saved
+    rotated = EnelSpTokens(enel_id="e", refresh_token="refresh-2")
+    await kwargs["on_tokens_changed"](rotated)
+    assert await store.async_load() == rotated
