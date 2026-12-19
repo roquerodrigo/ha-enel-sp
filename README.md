@@ -34,8 +34,8 @@ que você usa no site.
 ## Requisitos
 
 - Home Assistant 2026.7.2 ou mais recente.
-- Um cadastro na área do cliente da Enel São Paulo: e-mail, CPF ou celular, e
-  a senha.
+- Um cadastro na área do cliente da Enel São Paulo: e-mail ou celular, e a
+  senha.
 - Acesso do Home Assistant à internet.
 
 <!-- ha-marketplace:exclude-start -->
@@ -67,18 +67,18 @@ personalizado do tipo **Integração** e instale a partir de lá.
 Vá em **Configurações → Dispositivos e serviços → Adicionar integração**,
 procure **Enel São Paulo** e preencha o formulário.
 
-| Campo                  | O que informar                                      |
-|------------------------|-----------------------------------------------------|
-| E-mail, CPF ou celular | O login que você usa na área do cliente da Enel     |
-| Senha                  | A senha da área do cliente                          |
+| Campo             | O que informar                                  |
+|-------------------|-------------------------------------------------|
+| E-mail ou celular | O login que você usa na área do cliente da Enel |
+| Senha             | A senha da área do cliente                      |
 
 A primeira configuração pode levar alguns segundos, porque o site da Enel
 demora para responder. Cada login só pode ser adicionado uma vez.
 
 Para trocar o login ou a senha depois, abra a integração e selecione
 **Reconfigurar**. O login precisa ser o mesmo usado na configuração (o mesmo
-e-mail, CPF ou celular). Se você mudar a senha no site da Enel, o Home
-Assistant pede a nova.
+e-mail ou celular). Se você mudar a senha no site da Enel, o Home Assistant
+pede a nova.
 
 ## Opções
 
