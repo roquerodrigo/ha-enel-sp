@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.2.0](https://github.com/roquerodrigo/ha-enel-sp/compare/v1.1.4...v1.2.0) (2026-12-19)
+
+O login com a Enel voltou a funcionar pelo fluxo do app oficial, com sessão mantida entre reinícios e novo sensor de última consulta ao portal.
+
+### Novidades
+
+- Novo sensor de diagnóstico "Última consulta ao portal" em cada instalação, que mostra quando a Enel entregou os dados exibidos e permite perceber dados desatualizados durante uma indisponibilidade. ([#47](https://github.com/roquerodrigo/ha-enel-sp/pull/47))
+- A sessão com a Enel passa a ser guardada entre reinícios, evitando novo login com a senha enquanto a sessão puder ser renovada. ([#50](https://github.com/roquerodrigo/ha-enel-sp/pull/50))
+
+### Correções
+
+- O login voltou a funcionar: a integração passou a autenticar pelo fluxo do app oficial da Enel, que não exige captcha, e as entradas existentes voltam a atualizar sem reconfiguração. ([#45](https://github.com/roquerodrigo/ha-enel-sp/pull/45))
+- O formulário de configuração e o README deixam de citar o CPF como login, pois a Enel aceita apenas e-mail ou celular e recusava o CPF. ([#48](https://github.com/roquerodrigo/ha-enel-sp/pull/48))
+
 ## [1.1.4](https://github.com/roquerodrigo/ha-enel-sp/compare/v1.1.3...v1.1.4) (2026-12-06)
 
 ### Correções
