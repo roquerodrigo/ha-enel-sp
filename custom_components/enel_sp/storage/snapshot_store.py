@@ -22,13 +22,14 @@ class EnelSpSnapshotStore:
 
     O portal leva mais de dez segundos para responder ao login e às consultas, e as
     contas só mudam uma vez por mês; com o payload salvo, o setup cria as entidades na
-    hora e o portal é consultado em segundo plano.
+    hora e o portal é consultado em segundo plano. O arquivo é privado porque traz o
+    nome e o endereço do cliente.
     """
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         """Inicializa."""
         self._store: Store[EnelSpStoredPayload] = Store(
-            hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}"
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}", private=True
         )
 
     async def async_load(self) -> EnelSpPayload | None:
