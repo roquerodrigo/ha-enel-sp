@@ -22,8 +22,8 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.components.recorder.common import (
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.components.recorder.common import (
     async_wait_recording_done,
 )
 
@@ -227,9 +227,7 @@ def portal_is_down(aioclient_mock):
 
 
 @pytest.fixture
-async def existing_entry(
-    recorder_mock, hass, hass_storage, enable_custom_integrations, aneel
-) -> MockConfigEntry:
+async def existing_entry(recorder_mock, hass, hass_storage, aneel) -> MockConfigEntry:
     """Entry de uma versão anterior, com o dispositivo renomeado pelo usuário."""
     await hass.config.async_set_time_zone("America/Sao_Paulo")
     for key, data in ((SNAPSHOT_KEY, STORED_SNAPSHOT), (TOKENS_KEY, STORED_TOKENS)):

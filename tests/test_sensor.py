@@ -135,8 +135,8 @@ def test_last_portal_query_without_payload_is_unknown():
 
 
 async def test_devices_are_named_after_the_installation(hass, setup_integration):
-    device = dr.async_get(hass).async_get_device(
-        identifiers={(DOMAIN, f"{setup_integration.entry_id}_0123456789")}
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, f"{setup_integration.entry_id}_0123456789"), setup_integration.entry_id
     )
     assert device is not None
     assert device.name == "Casa"

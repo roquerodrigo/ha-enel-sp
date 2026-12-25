@@ -23,7 +23,16 @@ from custom_components.enel_sp.data import (
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-pytest_plugins = "pytest_homeassistant_custom_component"
+
+@pytest.fixture(autouse=True)
+def fail_on_deprecated_usage(caplog) -> Generator:
+    yield
+    assert not [
+        record.getMessage()
+        for phase in ("setup", "call")
+        for record in caplog.get_records(phase)
+        if record.name == "homeassistant.helpers.frame"
+    ]
 
 
 @pytest.fixture(autouse=True)
@@ -202,10 +211,8 @@ def mock_aneel_client() -> Generator:
 
 
 @pytest.fixture
-async def setup_integration(
-    recorder_mock, hass, mock_api_client, enable_custom_integrations
-):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+async def setup_integration(recorder_mock, hass, mock_api_client):
+    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.enel_sp.const import DOMAIN
 
