@@ -1,9 +1,11 @@
+import asyncio
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -193,3 +195,41 @@ async def test_setup_entry_resumes_the_saved_session(
     rotated = EnelSpTokens(enel_id="e", refresh_token="refresh-2")
     await kwargs["on_tokens_changed"](rotated)
     assert await store.async_load() == rotated
+
+
+async def test_unloading_stops_the_query_in_the_background(
+    hass, setup_integration, mock_api_client
+):
+    asked = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def _never_answers():
+        asked.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    mock_api_client.async_get_account.side_effect = _never_answers
+    await hass.config_entries.async_reload(setup_integration.entry_id)
+    await asked.wait()
+    assert setup_integration.state is ConfigEntryState.LOADED
+    assert await hass.config_entries.async_unload(setup_integration.entry_id)
+    await hass.async_block_till_done()
+    assert stopped.is_set()
+
+
+async def test_a_failed_setup_releases_the_session(
+    recorder_mock, hass, config_entry, mock_api_client
+):
+    mock_api_client.async_get_account.side_effect = EnelSpApiClientError("down")
+    with patch(
+        "custom_components.enel_sp.async_create_clientsession"
+    ) as create_session:
+        sessions = []
+        create_session.side_effect = lambda hass: (
+            sessions.append(async_create_clientsession(hass)) or sessions[-1]
+        )
+        await hass.config_entries.async_setup(config_entry.entry_id)
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert [session.closed for session in sessions] == [True]
