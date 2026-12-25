@@ -30,14 +30,13 @@ class EnelSpFlowHandler(ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(
-        config_entry: EnelSpConfigEntry,  # noqa: ARG004
+        config_entry: EnelSpConfigEntry,  # noqa: ARG004 -- parte da assinatura que o Home Assistant chama
     ) -> EnelSpOptionsFlow:
         """Retorna o handler do options flow."""
         return EnelSpOptionsFlow()
 
-    # O parâmetro estreitado para ``EnelSpConfigData`` é intencional — a classe
-    # base do HA declara ``dict[str, Any] | None`` aqui, e trocamos a conformidade
-    # estrita com o LSP por uma tipagem mais forte do nosso schema de user_input.
+    # O Home Assistant declara ``dict[str, Any] | None`` na entrada dos passos; o
+    # tipo mais estreito é o que o schema do formulário garante.
     async def async_step_user(  # type: ignore[override]
         self,
         user_input: EnelSpConfigData | None = None,
@@ -46,7 +45,7 @@ class EnelSpFlowHandler(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            errors = await self._validate(user_input)
+            errors = await self._async_validate(user_input)
             if not errors:
                 await self.async_set_unique_id(slugify(user_input["username"]))
                 self._abort_if_unique_id_configured()
@@ -65,7 +64,7 @@ class EnelSpFlowHandler(ConfigFlow, domain=DOMAIN):
 
     async def async_step_reauth(
         self,
-        entry_data: Mapping[str, str],  # noqa: ARG002
+        entry_data: Mapping[str, str],  # noqa: ARG002 -- parte da assinatura que o Home Assistant chama
     ) -> ConfigFlowResult:
         """Dispara o reauth quando a API rejeita as credenciais armazenadas."""
         return await self.async_step_reauth_confirm()
@@ -74,27 +73,9 @@ class EnelSpFlowHandler(ConfigFlow, domain=DOMAIN):
         self,
         user_input: EnelSpConfigData | None = None,
     ) -> ConfigFlowResult:
-        """Solicita novas credenciais ao usuário e atualiza a entry."""
-        errors: dict[str, str] = {}
-        entry = self._get_reauth_entry()
-        existing = cast("EnelSpConfigData", entry.data)
-
-        if user_input is not None:
-            errors = await self._validate(user_input)
-            if not errors:
-                await self.async_set_unique_id(slugify(user_input["username"]))
-                self._abort_if_unique_id_mismatch()
-                return self.async_update_reload_and_abort(
-                    entry,
-                    data_updates=dict(user_input),
-                )
-
-        return self.async_show_form(
-            step_id="reauth_confirm",
-            data_schema=build_credentials_schema(
-                default_username=existing.get("username"),
-            ),
-            errors=errors,
+        """Solicita novas credenciais da mesma conta."""
+        return await self._async_update_credentials(
+            "reauth_confirm", self._get_reauth_entry(), user_input
         )
 
     async def async_step_reconfigure(
@@ -102,54 +83,56 @@ class EnelSpFlowHandler(ConfigFlow, domain=DOMAIN):
         user_input: EnelSpConfigData | None = None,
     ) -> ConfigFlowResult:
         """Permite editar as credenciais de uma entry existente."""
-        errors: dict[str, str] = {}
-        entry = self._get_reconfigure_entry()
-        existing = cast("EnelSpConfigData", entry.data)
+        return await self._async_update_credentials(
+            "reconfigure", self._get_reconfigure_entry(), user_input
+        )
 
+    async def _async_update_credentials(
+        self,
+        step_id: str,
+        entry: EnelSpConfigEntry,
+        user_input: EnelSpConfigData | None,
+    ) -> ConfigFlowResult:
+        """Exibe o formulário e atualiza a entry quando as credenciais funcionam."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            errors = await self._validate(user_input)
+            errors = await self._async_validate(user_input)
             if not errors:
                 await self.async_set_unique_id(slugify(user_input["username"]))
                 self._abort_if_unique_id_mismatch()
                 return self.async_update_reload_and_abort(
                     entry,
-                    data_updates=dict(user_input),
+                    data_updates=user_input,
                 )
-
+        config = cast("EnelSpConfigData", entry.data)
         return self.async_show_form(
-            step_id="reconfigure",
-            data_schema=build_credentials_schema(
-                default_username=existing.get("username"),
-            ),
+            step_id=step_id,
+            data_schema=build_credentials_schema(default_username=config["username"]),
             errors=errors,
         )
 
-    async def _validate(
+    async def _async_validate(
         self,
         user_input: EnelSpConfigData,
     ) -> dict[str, str]:
-        """Testa as credenciais e retorna um dict de erros (vazio se houver sucesso)."""
+        """Testa as credenciais e retorna os erros do formulário, vazio no sucesso."""
+        # O login é por cookies, que não podem ir para a sessão compartilhada.
+        session = async_create_clientsession(self.hass, auto_cleanup=False)
         try:
-            await self._test_credentials(
+            await EnelSpApiClient(
                 username=user_input["username"],
                 password=user_input["password"],
-            )
+                session=session,
+            ).async_login()
         except EnelSpApiClientAuthenticationError as exception:
-            LOGGER.warning("Failed to authenticate: %s", exception)
+            LOGGER.debug("Credentials rejected: %s", exception)
             return {"base": "auth"}
         except EnelSpApiClientCommunicationError as exception:
-            LOGGER.error("Failed to connect to the API: %s", exception)
+            LOGGER.debug("Portal unreachable: %s", exception)
             return {"base": "connection"}
         except EnelSpApiClientError:
             LOGGER.exception("Failed to validate credentials")
             return {"base": "unknown"}
+        finally:
+            session.detach()
         return {}
-
-    async def _test_credentials(self, username: str, password: str) -> None:
-        """Valida as credenciais na API."""
-        client = EnelSpApiClient(
-            username=username,
-            password=password,
-            session=async_create_clientsession(self.hass),
-        )
-        await client.async_login()

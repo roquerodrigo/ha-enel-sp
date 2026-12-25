@@ -4,7 +4,9 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.enel_sp.const import DOMAIN
 from custom_components.enel_sp.models import (
     EnelSpAccount,
     EnelSpAneelTariff,
@@ -36,6 +38,10 @@ def fail_on_deprecated_usage(caplog) -> Generator:
 @pytest.fixture(autouse=True)
 def mock_recorder_before_hass(async_test_recorder) -> None:
     """Resolve o banco de dados do recorder antes de a fixture hass iniciar."""
+
+
+CREDENTIALS = {"username": "user@example.com", "password": "pass"}
+UNIQUE_ID = "user_example_com"
 
 
 def make_bill(
@@ -209,21 +215,22 @@ def mock_aneel_client() -> Generator:
 
 
 @pytest.fixture
-async def setup_integration(recorder_mock, hass, mock_api_client):
-    from pytest_homeassistant.common import MockConfigEntry
-
-    from custom_components.enel_sp.const import DOMAIN
-
+def config_entry(hass) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
-        data={"username": "user@example.com", "password": "pass"},
-        title="user@example.com",
-        unique_id="user_example_com",
+        title=CREDENTIALS["username"],
+        data=CREDENTIALS,
+        unique_id=UNIQUE_ID,
     )
     entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(entry.entry_id)
+    return entry
+
+
+@pytest.fixture
+async def setup_integration(recorder_mock, hass, config_entry, mock_api_client):
+    await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
-    yield entry
+    yield config_entry
     # Um reload restaura o payload salvo e consulta o portal em segundo plano;
     # a importação das estatísticas dessa consulta não pode cruzar o
     # desligamento do recorder no fim do teste.
