@@ -7,6 +7,10 @@
                 "data": {
                     "username": "E-mail ou celular",
                     "password": "Senha"
+                },
+                "data_description": {
+                    "username": "O e-mail ou o celular com que você entra na área do cliente da Enel São Paulo.",
+                    "password": "A senha da área do cliente."
                 }
             },
             "reauth_confirm": {
@@ -15,6 +19,10 @@
                 "data": {
                     "username": "E-mail ou celular",
                     "password": "Senha"
+                },
+                "data_description": {
+                    "username": "O e-mail ou o celular com que você entra na área do cliente da Enel São Paulo.",
+                    "password": "A senha da área do cliente."
                 }
             },
             "reconfigure": {
@@ -23,6 +31,10 @@
                 "data": {
                     "username": "E-mail ou celular",
                     "password": "Senha"
+                },
+                "data_description": {
+                    "username": "O e-mail ou o celular com que você entra na área do cliente da Enel São Paulo.",
+                    "password": "A senha da área do cliente."
                 }
             }
         },
@@ -45,6 +57,9 @@
                 "description": "Ajuste a frequência com que o portal é consultado por novas contas.",
                 "data": {
                     "scan_interval": "Intervalo de consulta (segundos)"
+                },
+                "data_description": {
+                    "scan_interval": "De quanto em quanto tempo o portal é consultado, em segundos. O mínimo é 300."
                 }
             }
         }

@@ -7,6 +7,10 @@
                 "data": {
                     "username": "E-mail or mobile number",
                     "password": "Password"
+                },
+                "data_description": {
+                    "username": "The e-mail or mobile number you sign in to the Enel São Paulo customer area with.",
+                    "password": "The password of the customer area."
                 }
             },
             "reauth_confirm": {
@@ -15,6 +19,10 @@
                 "data": {
                     "username": "E-mail or mobile number",
                     "password": "Password"
+                },
+                "data_description": {
+                    "username": "The e-mail or mobile number you sign in to the Enel São Paulo customer area with.",
+                    "password": "The password of the customer area."
                 }
             },
             "reconfigure": {
@@ -23,6 +31,10 @@
                 "data": {
                     "username": "E-mail or mobile number",
                     "password": "Password"
+                },
+                "data_description": {
+                    "username": "The e-mail or mobile number you sign in to the Enel São Paulo customer area with.",
+                    "password": "The password of the customer area."
                 }
             }
         },
@@ -45,6 +57,9 @@
                 "description": "Tune how often the portal is polled for new bills.",
                 "data": {
                     "scan_interval": "Polling interval (seconds)"
+                },
+                "data_description": {
+                    "scan_interval": "How often the portal is polled, in seconds. The minimum is 300."
                 }
             }
         }

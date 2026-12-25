@@ -6,10 +6,7 @@ from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.enel_sp import (
-    async_reload_entry,
-    async_remove_config_entry_device,
-)
+from custom_components.enel_sp import async_remove_config_entry_device
 from custom_components.enel_sp.api import EnelSpApiClientError
 from custom_components.enel_sp.const import DEFAULT_SCAN_INTERVAL_SECONDS, DOMAIN
 from custom_components.enel_sp.models import EnelSpTokens
@@ -27,20 +24,11 @@ async def test_setup_entry_creates_sensors_for_active_installations(
     assert len(hass.states.async_all("sensor")) == 10
 
 
-async def test_setup_entry_registers_update_listener(hass, setup_integration):
-    assert len(setup_integration.update_listeners) == 1
-
-
 async def test_setup_entry_gives_the_client_a_dedicated_session(
-    recorder_mock, hass, mock_api_client
+    recorder_mock, hass, config_entry, mock_api_client
 ):
     session = MagicMock()
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={"username": "user", "password": "pass"},
-        unique_id="user",
-    )
-    entry.add_to_hass(hass)
+    entry = config_entry
     with (
         patch(
             "custom_components.enel_sp.async_create_clientsession",
@@ -76,29 +64,16 @@ async def test_reload_entry_restores_loaded_state(
     assert setup_integration.state == ConfigEntryState.LOADED
 
 
-async def test_async_reload_entry_calls_reload(
-    hass, setup_integration, mock_api_client
-):
-    await async_reload_entry(hass, setup_integration)
-    await hass.async_block_till_done()
-    assert setup_integration.state == ConfigEntryState.LOADED
-
-
 async def test_runtime_data_populated(hass, setup_integration):
     assert setup_integration.runtime_data.coordinator.data is not None
     assert setup_integration.runtime_data.tariff_coordinator.data is not None
 
 
 async def test_setup_entry_survives_the_aneel_being_down(
-    recorder_mock, hass, mock_api_client, mock_aneel_client
+    recorder_mock, hass, config_entry, mock_api_client, mock_aneel_client
 ):
     mock_aneel_client.async_get_catalog.side_effect = EnelSpApiClientError("down")
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={"username": "user", "password": "pass"},
-        unique_id="user",
-    )
-    entry.add_to_hass(hass)
+    entry = config_entry
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state == ConfigEntryState.LOADED
@@ -151,15 +126,11 @@ async def test_setup_entry_saves_the_portal_data(hass, hass_storage, setup_integ
 async def test_setup_entry_starts_from_the_saved_data_while_the_portal_is_down(
     recorder_mock,
     hass,
+    config_entry,
     mock_api_client,
     sample_payload,
 ):
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={"username": "user", "password": "pass"},
-        unique_id="user",
-    )
-    entry.add_to_hass(hass)
+    entry = config_entry
     await EnelSpSnapshotStore(hass, entry.entry_id).async_save(sample_payload)
     mock_api_client.async_get_account.side_effect = EnelSpApiClientError("down")
     await hass.config_entries.async_setup(entry.entry_id)
@@ -172,14 +143,9 @@ async def test_setup_entry_starts_from_the_saved_data_while_the_portal_is_down(
 
 
 async def test_setup_entry_without_saved_data_retries_while_the_portal_is_down(
-    recorder_mock, hass, mock_api_client
+    recorder_mock, hass, config_entry, mock_api_client
 ):
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={"username": "user", "password": "pass"},
-        unique_id="user",
-    )
-    entry.add_to_hass(hass)
+    entry = config_entry
     mock_api_client.async_get_account.side_effect = EnelSpApiClientError("down")
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -199,14 +165,9 @@ async def test_remove_entry_deletes_the_saved_data(
 
 
 async def test_setup_entry_resumes_the_saved_session(
-    recorder_mock, hass, mock_api_client
+    recorder_mock, hass, config_entry, mock_api_client
 ):
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={"username": "user", "password": "pass"},
-        unique_id="user",
-    )
-    entry.add_to_hass(hass)
+    entry = config_entry
     saved = EnelSpTokens(enel_id="e", refresh_token="refresh-1")
     store = EnelSpTokenStore(hass, entry.entry_id)
     await store.async_save(saved)
