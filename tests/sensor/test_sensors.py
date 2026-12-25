@@ -8,6 +8,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from custom_components.enel_sp.api import EnelSpApiClientError
 from custom_components.enel_sp.api.parsers import parse_account
 from custom_components.enel_sp.const import DOMAIN
 from custom_components.enel_sp.models import (
@@ -455,3 +456,29 @@ async def test_a_missing_reading_is_unknown_and_never_zero(
         hass, setup_integration, "0123456789_bill_consumption"
     )
     assert consumption.attributes["days"] is None
+
+
+async def test_the_price_follows_the_month_even_while_the_portal_is_down(
+    hass, setup_integration, mock_api_client, mock_aneel_client, freezer
+):
+    october = replace(
+        SEPTEMBER_BANDEIRA_TARIFARIA, month=date(2027, 10, 1), name="Verde", rate=0.0
+    )
+    mock_aneel_client.async_get_catalog.return_value = replace(
+        CATALOG,
+        bandeira_tarifaria_surcharges=(october, SEPTEMBER_BANDEIRA_TARIFARIA),
+    )
+    freezer.move_to("2027-09-30 23:00:00-07:00")
+    runtime_data = setup_integration.runtime_data
+    await runtime_data.tariff_coordinator.async_refresh()
+    await runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    state = _state_by_unique_id(hass, setup_integration, "0123456789_energy_price")
+    assert state.attributes["bandeira_tarifaria"] == "Vermelha P1"
+
+    mock_api_client.async_get_account.side_effect = EnelSpApiClientError("down")
+    freezer.move_to("2027-10-01 00:30:00-07:00")
+    await runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    state = _state_by_unique_id(hass, setup_integration, "0123456789_energy_price")
+    assert state.attributes["bandeira_tarifaria"] == "Verde"
