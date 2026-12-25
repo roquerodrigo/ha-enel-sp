@@ -1,6 +1,5 @@
 """Importação para as estatísticas de longo prazo dos meses que o portal mantém."""
 
-from functools import partial
 from typing import TYPE_CHECKING
 
 from homeassistant.components.recorder import get_instance
@@ -11,7 +10,7 @@ from homeassistant.components.recorder.models import (
 )
 from homeassistant.components.recorder.statistics import (
     async_add_external_statistics,
-    get_last_statistics,
+    statistics_during_period,
 )
 from homeassistant.const import UnitOfEnergy
 from homeassistant.helpers.translation import async_get_cached_translations
@@ -20,21 +19,19 @@ from homeassistant.util import slugify
 from homeassistant.util.unit_conversion import EnergyConverter
 
 from ..const import CURRENCY_BRAZILIAN_REAL, DOMAIN, LOGGER
+from .billed_month import EnelSpBilledMonth
+from .revision import revise_series
+from .series_row import EnelSpSeriesRow
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from datetime import datetime
 
     from homeassistant.core import HomeAssistant
 
     from ..models import EnelSpBill, EnelSpInstallationData
 
-type _LastRow = tuple[datetime, float]
-
-
-def _period_start(bill: EnelSpBill) -> datetime:
-    """Retorna o bucket de uma conta: a meia-noite local que inicia o seu mês."""
-    return dt_util.start_of_local_day(bill.period_start)
+_ENERGY_DIGITS = 3
+_COST_DIGITS = 2
 
 
 class EnelSpStatisticsImporter:
@@ -46,10 +43,10 @@ class EnelSpStatisticsImporter:
     guarda esse tipo de histórico: elas alimentam o painel de energia e o card de
     gráfico de estatísticas. Cada instalação recebe ``enel_sp:<number>_energy`` em kWh,
     com a leitura do medidor como estado, e ``enel_sp:<number>_cost`` em BRL, nomeadas
-    com a instalação e o sensor correspondente. As importações seguintes só acrescentam
-    meses mais novos que a última linha armazenada, então uma conta que o portal revisa
-    depois nunca é reescrita; os metadados são enviados a cada atualização para que as
-    séries acompanhem uma instalação renomeada ou uma troca de idioma.
+    com a instalação e o sensor correspondente. Cada importação confere todos os meses
+    que o portal mantém, então um mês corrigido ou publicado com atraso acerta a série.
+    Os metadados são enviados a cada atualização para que as séries acompanhem uma
+    instalação renomeada ou uma troca de idioma.
     """
 
     def __init__(self, hass: HomeAssistant) -> None:
@@ -64,82 +61,66 @@ class EnelSpStatisticsImporter:
             await self._async_import_installation(data)
 
     async def _async_import_installation(self, data: EnelSpInstallationData) -> None:
-        """Acrescenta os meses de uma instalação que ainda não estão armazenados."""
-        energy_id = f"{DOMAIN}:{slugify(data.installation.number)}_energy"
-        cost_id = f"{DOMAIN}:{slugify(data.installation.number)}_cost"
-        last_energy = await self._async_last_row(energy_id)
-        last_cost = await self._async_last_row(cost_id)
-
-        energy_sum = 0.0 if last_energy is None else last_energy[1]
-        cost_sum = 0.0 if last_cost is None else last_cost[1]
-        bills = [
-            bill
-            for bill in data.bills
-            if (last_energy is None or _period_start(bill) > last_energy[0])
-            and bill.consumption is not None
-            and bill.amount is not None
-        ]
-
-        energy_rows: list[StatisticData] = []
-        cost_rows: list[StatisticData] = []
-        for bill in bills:
-            start = _period_start(bill)
-            energy_sum += bill.consumption or 0
-            cost_sum += bill.amount or 0
-            energy_row = StatisticData(start=start, sum=round(energy_sum, 3))
-            if bill.meter_reading is not None:
-                energy_row["state"] = bill.meter_reading
-            energy_rows.append(energy_row)
-            cost_rows.append(
-                StatisticData(
-                    start=start, state=bill.amount or 0, sum=round(cost_sum, 2)
-                ),
-            )
-
-        if bills:
-            LOGGER.debug(
-                "Importing %d months of statistics for installation %s",
-                len(bills),
-                data.installation.number,
-            )
+        """Acerta as duas séries de uma instalação com as contas dela."""
+        prefix = f"{DOMAIN}:{slugify(data.installation.number)}"
         name = data.installation.name
-        async_add_external_statistics(
-            self._hass,
+        await self._async_import_series(
             self._metadata(
-                energy_id,
+                f"{prefix}_energy",
                 f"{name} {self._sensor_name('bill_consumption')}",
                 unit_class=EnergyConverter.UNIT_CLASS,
                 unit=UnitOfEnergy.KILO_WATT_HOUR,
             ),
-            energy_rows,
+            _billed_energy(data.bills),
+            digits=_ENERGY_DIGITS,
         )
-        async_add_external_statistics(
-            self._hass,
+        await self._async_import_series(
             self._metadata(
-                cost_id,
+                f"{prefix}_cost",
                 f"{name} {self._sensor_name('bill_amount')}",
                 unit_class=None,
                 unit=CURRENCY_BRAZILIAN_REAL,
             ),
-            cost_rows,
+            _billed_cost(data.bills),
+            digits=_COST_DIGITS,
         )
 
-    async def _async_last_row(self, statistic_id: str) -> _LastRow | None:
-        """Retorna o início e a soma acumulada da última linha armazenada, se houver."""
-        rows = await get_instance(self._hass).async_add_executor_job(
-            partial(
-                get_last_statistics,
-                self._hass,
-                1,
-                statistic_id,
-                convert_units=True,
-                types={"sum"},
-            ),
+    async def _async_import_series(
+        self,
+        metadata: StatisticMetaData,
+        billed: Iterable[EnelSpBilledMonth],
+        *,
+        digits: int,
+    ) -> None:
+        """Grava só o que muda na série, e sempre os metadados dela."""
+        stored = await self._async_stored_rows(metadata["statistic_id"])
+        rows = revise_series(stored, billed, digits=digits)
+        if rows:
+            LOGGER.debug("Importing %d months of statistics", len(rows))
+        async_add_external_statistics(
+            self._hass, metadata, [_statistic_data(row) for row in rows]
         )
-        if not rows:
-            return None
-        last_row = rows[statistic_id][0]
-        return dt_util.utc_from_timestamp(last_row["start"]), last_row["sum"] or 0.0
+
+    async def _async_stored_rows(self, statistic_id: str) -> list[EnelSpSeriesRow]:
+        """Retorna todas as linhas guardadas da série, uma por mês."""
+        series = await get_instance(self._hass).async_add_executor_job(
+            statistics_during_period,
+            self._hass,
+            dt_util.utc_from_timestamp(0),
+            None,
+            {statistic_id},
+            "hour",
+            None,
+            {"state", "sum"},
+        )
+        return [
+            EnelSpSeriesRow(
+                start=dt_util.utc_from_timestamp(row["start"]),
+                state=row.get("state"),
+                total=row.get("sum") or 0.0,
+            )
+            for row in series.get(statistic_id, [])
+        ]
 
     def _sensor_name(self, translation_key: str) -> str:
         """Retorna o nome traduzido de um dos sensores da integração."""
@@ -169,3 +150,37 @@ class EnelSpStatisticsImporter:
             unit_class=unit_class,
             unit_of_measurement=unit,
         )
+
+
+def _billed_energy(bills: Iterable[EnelSpBill]) -> list[EnelSpBilledMonth]:
+    """Retorna o consumo dos meses em que ele é conhecido."""
+    return [
+        EnelSpBilledMonth(
+            start=dt_util.start_of_local_day(bill.period_start),
+            value=bill.consumption,
+            state=bill.meter_reading,
+        )
+        for bill in bills
+        if bill.consumption is not None
+    ]
+
+
+def _billed_cost(bills: Iterable[EnelSpBill]) -> list[EnelSpBilledMonth]:
+    """Retorna o valor dos meses em que ele é conhecido."""
+    return [
+        EnelSpBilledMonth(
+            start=dt_util.start_of_local_day(bill.period_start),
+            value=bill.amount,
+            state=bill.amount,
+        )
+        for bill in bills
+        if bill.amount is not None
+    ]
+
+
+def _statistic_data(row: EnelSpSeriesRow) -> StatisticData:
+    """Passa uma linha para o formato que o recorder importa."""
+    data = StatisticData(start=row.start, sum=row.total)
+    if row.state is not None:
+        data["state"] = row.state
+    return data
