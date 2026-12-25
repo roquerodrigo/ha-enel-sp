@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from custom_components.enel_sp.diagnostics import (
     async_get_config_entry_diagnostics,
 )

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -7,12 +5,12 @@ from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.enel_sp.const import DOMAIN
-from custom_components.enel_sp.exceptions import (
+from custom_components.enel_sp.api import (
     EnelSpApiClientAuthenticationError,
     EnelSpApiClientCommunicationError,
     EnelSpApiClientError,
 )
+from custom_components.enel_sp.const import DOMAIN
 
 USER_INPUT = {"username": "user", "password": "pass"}
 NEW_INPUT = {"username": "user", "password": "newpass"}

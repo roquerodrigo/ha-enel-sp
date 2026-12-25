@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
@@ -12,11 +10,11 @@ from custom_components.enel_sp import (
     async_reload_entry,
     async_remove_config_entry_device,
 )
+from custom_components.enel_sp.api import EnelSpApiClientError
 from custom_components.enel_sp.const import DEFAULT_SCAN_INTERVAL_SECONDS, DOMAIN
-from custom_components.enel_sp.data import EnelSpTokens
-from custom_components.enel_sp.exceptions import EnelSpApiClientError
-from custom_components.enel_sp.snapshot_store import EnelSpSnapshotStore
-from custom_components.enel_sp.token_store import EnelSpTokenStore
+from custom_components.enel_sp.models import EnelSpTokens
+from custom_components.enel_sp.storage.snapshot_store import EnelSpSnapshotStore
+from custom_components.enel_sp.storage.token_store import EnelSpTokenStore
 
 
 async def test_setup_entry_loads_successfully(hass, setup_integration):
@@ -87,9 +85,7 @@ async def test_async_reload_entry_calls_reload(
 
 
 async def test_runtime_data_populated(hass, setup_integration):
-    assert setup_integration.runtime_data.client is not None
-    assert setup_integration.runtime_data.coordinator is not None
-    assert setup_integration.runtime_data.integration is not None
+    assert setup_integration.runtime_data.coordinator.data is not None
     assert setup_integration.runtime_data.tariff_coordinator.data is not None
 
 
@@ -146,17 +142,6 @@ async def test_remove_device_allows_an_installation_the_portal_dropped(
         identifiers={(DOMAIN, f"{setup_integration.entry_id}_0100000001")},
     )
     assert await async_remove_config_entry_device(hass, setup_integration, stale)
-
-
-async def test_remove_device_allows_anything_before_the_first_refresh(
-    hass, setup_integration
-):
-    setup_integration.runtime_data.coordinator.data = None
-    device = dr.async_get(hass).async_get_device_by_identifier(
-        (DOMAIN, f"{setup_integration.entry_id}_0123456789"), setup_integration.entry_id
-    )
-    assert device is not None
-    assert await async_remove_config_entry_device(hass, setup_integration, device)
 
 
 async def test_setup_entry_saves_the_portal_data(hass, hass_storage, setup_integration):

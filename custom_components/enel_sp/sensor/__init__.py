@@ -1,35 +1,33 @@
 """Plataforma de sensores do enel_sp."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from homeassistant.core import callback
 
-from .bill_amount import EnelSpBillAmountSensor
-from .bill_consumption import EnelSpBillConsumptionSensor
-from .bill_due_date import EnelSpBillDueDateSensor
-from .bill_status import EnelSpBillStatusSensor
-from .energy_price import EnelSpEnergyPriceSensor
-from .last_portal_query import EnelSpLastPortalQuerySensor
-from .meter_reading import EnelSpMeterReadingSensor
-from .open_bills_amount import EnelSpOpenBillsAmountSensor
-from .open_bills_count import EnelSpOpenBillsCountSensor
-from .tariff_flag import EnelSpTariffFlagSensor
+from .bill_amount_sensor import EnelSpBillAmountSensor
+from .bill_consumption_sensor import EnelSpBillConsumptionSensor
+from .bill_due_date_sensor import EnelSpBillDueDateSensor
+from .bill_status_sensor import EnelSpBillStatusSensor
+from .energy_price_sensor import EnelSpEnergyPriceSensor
+from .last_portal_query_sensor import EnelSpLastPortalQuerySensor
+from .meter_reading_sensor import EnelSpMeterReadingSensor
+from .open_bills_amount_sensor import EnelSpOpenBillsAmountSensor
+from .open_bills_count_sensor import EnelSpOpenBillsCountSensor
+from .tariff_flag_sensor import EnelSpTariffFlagSensor
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
-    from homeassistant.helpers.entity_platform import AddEntitiesCallback
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-    from ..coordinator import EnelSpDataUpdateCoordinator
-    from ..data import EnelSpConfigEntry, EnelSpInstallation, EnelSpPayload
-    from ..entity import EnelSpEntity
+    from ..coordinators import EnelSpPortalCoordinator
+    from ..entities import EnelSpEntity
+    from ..models import EnelSpConfigEntry, EnelSpInstallation, EnelSpPayload
 
 
 async def async_setup_entry(
     hass: HomeAssistant,  # noqa: ARG001
     entry: EnelSpConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Configura a plataforma de sensores, adicionando instalações conforme o portal."""
     coordinator = entry.runtime_data.coordinator
@@ -61,7 +59,7 @@ async def async_setup_entry(
 
 
 def _entities_for_installation(
-    coordinator: EnelSpDataUpdateCoordinator,
+    coordinator: EnelSpPortalCoordinator,
     installation: EnelSpInstallation,
 ) -> tuple[EnelSpEntity, ...]:
     """Retorna os sensores que toda instalação expõe."""
