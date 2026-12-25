@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from ..entities import EnelSpEntity
     from ..models import EnelSpConfigEntry, EnelSpInstallation, EnelSpPayload
 
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,  # noqa: ARG001

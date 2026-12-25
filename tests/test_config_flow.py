@@ -103,7 +103,7 @@ async def test_validation_releases_its_session_after_a_failure(hass, log_in):
 
 
 @UPDATES
-async def test_new_credentials_reload_a_setup_integration_once(
+async def test_new_credentials_reload_a_loaded_entry_once(
     hass, setup_integration, mock_api_client, start, reason
 ):
     flow = await getattr(setup_integration, start)(hass)

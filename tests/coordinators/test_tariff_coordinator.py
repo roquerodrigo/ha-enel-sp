@@ -44,5 +44,7 @@ async def test_update_data_serves_the_last_known_catalog_on_failure(hass):
 async def test_update_data_fails_without_a_known_catalog(hass):
     coord, client = _make_coordinator(hass)
     client.async_get_catalog.side_effect = EnelSpApiClientError("down")
-    with pytest.raises(UpdateFailed):
+    with pytest.raises(UpdateFailed) as error:
         await coord._async_update_data()
+    assert error.value.translation_domain == DOMAIN
+    assert error.value.translation_key == "tariffs_update_failed"
