@@ -1,4 +1,7 @@
+import json
 from dataclasses import replace
+
+from homeassistant.helpers.storage import _FileStoreIO
 
 from custom_components.enel_sp.const import DOMAIN
 from custom_components.enel_sp.storage.snapshot_store import (
@@ -82,3 +85,20 @@ async def test_missing_values_round_trip(hass, sample_payload):
     )
     await EnelSpSnapshotStore(hass, "eid").async_save(payload)
     assert await EnelSpSnapshotStore(hass, "eid").async_load() == payload
+
+
+async def test_a_file_readable_by_others_is_read_and_becomes_private(
+    hass, tmp_path, monkeypatch, sample_payload
+):
+    monkeypatch.setattr("homeassistant.helpers.storage._FileStoreIO", _FileStoreIO)
+    monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
+    store = EnelSpSnapshotStore(hass, "eid")
+    await store.async_save(sample_payload)
+    file = tmp_path / ".storage" / f"{DOMAIN}.eid"
+    file.chmod(0o644)
+
+    restored = await EnelSpSnapshotStore(hass, "eid").async_load()
+    assert restored == sample_payload
+    await EnelSpSnapshotStore(hass, "eid").async_save(restored)
+    assert file.stat().st_mode & 0o777 == 0o600
+    assert json.loads(file.read_text())["version"] == 1
