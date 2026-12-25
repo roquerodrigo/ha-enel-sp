@@ -31,7 +31,7 @@ class EnelSpBillStatusSensor(EnelSpEntity, SensorEntity):
     def native_value(self) -> str | None:
         """Retorna a situação normalizada da conta mais recente."""
         bill = self.latest_bill
-        return None if bill is None else bill.status.value
+        return None if bill is None else bill.status
 
     @property
     def extra_state_attributes(self) -> Mapping[str, str | int | float | None]:

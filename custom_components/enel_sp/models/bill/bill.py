@@ -41,13 +41,13 @@ class EnelSpBill:
         return date(self.year, self.month, 1)
 
     @property
-    def status(self) -> EnelSpBillStatus:
+    def status(self) -> EnelSpBillStatus | None:
         """
         Classifica a situação em texto livre do portal.
 
         O portal retorna rótulos em português como ``Paga``; casar pelos radicais das
         palavras mantém o mapeamento tolerante a variantes como ``Em aberto`` ou
-        ``Vencida``, enquanto qualquer texto desconhecido cai em ``UNKNOWN``. Uma conta
+        ``Vencida``, enquanto qualquer texto desconhecido dá None. Uma conta
         ``Em Compensação`` já foi paga e só aguarda a compensação bancária, então
         conta como paga.
         """
@@ -58,4 +58,4 @@ class EnelSpBill:
             return EnelSpBillStatus.OVERDUE
         if any(marker in text for marker in _OPEN_MARKERS):
             return EnelSpBillStatus.OPEN
-        return EnelSpBillStatus.UNKNOWN
+        return None

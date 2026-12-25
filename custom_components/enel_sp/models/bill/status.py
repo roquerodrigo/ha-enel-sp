@@ -9,4 +9,3 @@ class EnelSpBillStatus(StrEnum):
     PAID = "paid"
     OPEN = "open"
     OVERDUE = "overdue"
-    UNKNOWN = "unknown"

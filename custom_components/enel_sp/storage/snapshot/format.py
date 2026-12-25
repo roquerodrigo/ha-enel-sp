@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from .installation import EnelSpStoredInstallation
     from .payload import EnelSpStoredPayload
 
+_UNKNOWN_TARIFF_FLAG = "unknown"
+
 
 def write_payload(payload: EnelSpPayload) -> EnelSpStoredPayload:
     """Transforma o payload no formato salvo."""
@@ -27,7 +29,7 @@ def write_payload(payload: EnelSpPayload) -> EnelSpStoredPayload:
         "account": {
             "enel_id": payload.account.enel_id,
             "name": payload.account.name,
-            "tariff_flag": payload.account.tariff_flag.value,
+            "tariff_flag": payload.account.tariff_flag or _UNKNOWN_TARIFF_FLAG,
             "installations": [
                 _write_installation(installation)
                 for installation in payload.account.installations
@@ -77,7 +79,9 @@ def read_payload(stored: EnelSpStoredPayload) -> EnelSpPayload:
         account=EnelSpAccount(
             enel_id=account["enel_id"],
             name=account["name"],
-            tariff_flag=EnelSpTariffFlag(account["tariff_flag"]),
+            tariff_flag=None
+            if account["tariff_flag"] == _UNKNOWN_TARIFF_FLAG
+            else EnelSpTariffFlag(account["tariff_flag"]),
             installations=tuple(
                 EnelSpInstallation(**installation)
                 for installation in account["installations"]

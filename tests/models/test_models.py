@@ -45,8 +45,8 @@ def test_bill_period_start_is_the_first_day_of_the_month():
         ("Pendente", EnelSpBillStatus.OPEN),
         ("Vencida", EnelSpBillStatus.OVERDUE),
         ("Em atraso", EnelSpBillStatus.OVERDUE),
-        ("", EnelSpBillStatus.UNKNOWN),
-        ("Negociada", EnelSpBillStatus.UNKNOWN),
+        ("", None),
+        ("Negociada", None),
     ],
 )
 def test_bill_status_is_classified_from_the_portal_text(text, expected):

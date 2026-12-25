@@ -10,4 +10,3 @@ class EnelSpTariffFlag(StrEnum):
     YELLOW = "yellow"
     RED_LEVEL_1 = "red_level_1"
     RED_LEVEL_2 = "red_level_2"
-    UNKNOWN = "unknown"

@@ -387,7 +387,7 @@ EXPECTED_STATES = {
             "device_class": "enum",
             "friendly_name": "Apartamento Bill status",
             "icon": "mdi:file-document-check-outline",
-            "options": ["paid", "open", "overdue", "unknown"],
+            "options": ["paid", "open", "overdue"],
             "portal_status": "Em aberto",
         },
     ),
@@ -458,7 +458,7 @@ EXPECTED_STATES = {
             "device_class": "enum",
             "friendly_name": "Apartamento Tariff flag",
             "icon": "mdi:flag-variant",
-            "options": ["green", "yellow", "red_level_1", "red_level_2", "unknown"],
+            "options": ["green", "yellow", "red_level_1", "red_level_2"],
         },
     ),
 }
@@ -485,6 +485,16 @@ async def test_the_portal_answer_gives_the_same_states(hass, refreshed_entry, ke
     state = hass.states.get(f"sensor.casa_{key}")
     assert state.state == value
     assert state.attributes == COMMON_ATTRIBUTES | attributes
+
+
+async def test_a_flag_saved_as_unknown_is_still_read(
+    hass, hass_storage, existing_entry, portal_is_down
+):
+    hass_storage[SNAPSHOT_KEY]["data"]["account"]["tariff_flag"] = "unknown"
+    await hass.config_entries.async_setup(ENTRY_ID)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get("sensor.casa_tariff_flag").state == "unknown"
+    assert hass.states.get("sensor.casa_bill_amount").state == "290.7"
 
 
 async def test_the_saved_session_is_resumed(aioclient_mock, refreshed_entry):
