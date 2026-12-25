@@ -1,7 +1,5 @@
 """Suporte a diagnóstico do enel_sp."""
 
-from __future__ import annotations
-
 import json
 from dataclasses import asdict
 from typing import TYPE_CHECKING, cast
@@ -12,7 +10,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
-    from .data import (
+    from .models import (
         EnelSpConfigEntry,
         EnelSpDiagnosticsEntry,
         EnelSpDiagnosticsPayload,

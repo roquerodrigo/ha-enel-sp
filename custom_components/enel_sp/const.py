@@ -1,7 +1,6 @@
 """Constantes do enel_sp."""
 
-from __future__ import annotations
-
+from datetime import timedelta
 from logging import Logger, getLogger
 
 LOGGER: Logger = getLogger(__package__)
@@ -30,3 +29,4 @@ TARIFF_UPDATE_INTERVAL_SECONDS = 6 * 3600
 
 DEFAULT_SCAN_INTERVAL_SECONDS = 3600
 MIN_SCAN_INTERVAL_SECONDS = 300
+FAILURE_GRACE_PERIOD = timedelta(hours=24)

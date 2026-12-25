@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
@@ -7,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from custom_components.enel_sp.data import (
+from custom_components.enel_sp.models import (
     EnelSpAccount,
     EnelSpAneelTariff,
     EnelSpBandeiraTarifariaSurcharge,

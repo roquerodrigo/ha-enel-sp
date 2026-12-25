@@ -386,6 +386,7 @@ EXPECTED_STATES = {
         {
             "device_class": "enum",
             "friendly_name": "Apartamento Bill status",
+            "icon": "mdi:file-document-check-outline",
             "options": ["paid", "open", "overdue", "unknown"],
             "portal_status": "Em aberto",
         },
@@ -397,6 +398,7 @@ EXPECTED_STATES = {
             "bandeira_tarifaria_month": "2026-09-01",
             "bandeira_tarifaria_surcharge": 0.04463,
             "friendly_name": "Apartamento Energy price",
+            "icon": "mdi:cash-clock",
             "icms_rate": 18.0,
             "other_items": 9.39,
             "pis_cofins_rate": 5.0002,
@@ -421,6 +423,7 @@ EXPECTED_STATES = {
         {
             "device_class": "timestamp",
             "friendly_name": "Apartamento Last portal query",
+            "icon": "mdi:cloud-check-outline",
         },
     ),
     "meter_reading": (
@@ -428,6 +431,7 @@ EXPECTED_STATES = {
         {
             "device_class": "energy",
             "friendly_name": "Apartamento Meter reading",
+            "icon": "mdi:counter",
             "state_class": "total_increasing",
             "unit_of_measurement": "kWh",
         },
@@ -444,6 +448,7 @@ EXPECTED_STATES = {
         "1",
         {
             "friendly_name": "Apartamento Open bills",
+            "icon": "mdi:file-document-multiple-outline",
             "state_class": "measurement",
         },
     ),
@@ -452,6 +457,7 @@ EXPECTED_STATES = {
         {
             "device_class": "enum",
             "friendly_name": "Apartamento Tariff flag",
+            "icon": "mdi:flag-variant",
             "options": ["green", "yellow", "red_level_1", "red_level_2", "unknown"],
         },
     ),
