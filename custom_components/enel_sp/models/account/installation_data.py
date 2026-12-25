@@ -31,6 +31,8 @@ class EnelSpInstallationData:
         )
 
     @property
-    def open_amount(self) -> float:
-        """Retorna o valor total das contas que aguardam pagamento."""
-        return round(sum(bill.amount for bill in self.open_bills), 2)
+    def open_amount(self) -> float | None:
+        """Retorna o total das contas em aberto, ou None se falta o valor de alguma."""
+        amounts = [bill.amount for bill in self.open_bills]
+        known = [amount for amount in amounts if amount is not None]
+        return round(sum(known), 2) if len(known) == len(amounts) else None

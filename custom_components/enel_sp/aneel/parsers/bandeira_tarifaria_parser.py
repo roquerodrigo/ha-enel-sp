@@ -1,26 +1,35 @@
 """Parser dos acionamentos de bandeira tarifária."""
 
-from datetime import date
 from typing import TYPE_CHECKING
 
-from ...api.parsers import read_text
+from ...api.parsers import parse_rows, read_text
 from ...models import EnelSpBandeiraTarifariaSurcharge
-from .rate import read_rate
+from .values import read_date, read_rate
 
 if TYPE_CHECKING:
-    from ...models import JsonObject
+    from ...models import JsonObject, JsonValue
 
 
 def parse_bandeira_tarifaria_surcharges(
-    records: list[JsonObject],
+    records: JsonValue,
 ) -> tuple[EnelSpBandeiraTarifariaSurcharge, ...]:
     """Monta os adicionais de cada mês, em BRL/kWh."""
-    return tuple(_parse_surcharge(record) for record in records)
+    return tuple(
+        parse_rows(
+            records,
+            _parse_surcharge,
+            key="DatCompetencia",
+            what="the ANEEL bandeiras tarifárias",
+        )
+    )
 
 
-def _parse_surcharge(record: JsonObject) -> EnelSpBandeiraTarifariaSurcharge:
+def _parse_surcharge(record: JsonObject) -> EnelSpBandeiraTarifariaSurcharge | None:
+    """Monta um adicional, ou None quando falta o mês ou o valor dele."""
+    month = read_date(record.get("DatCompetencia"))
+    rate = read_rate(record.get("VlrAdicionalBandeira"))
+    if month is None or rate is None:
+        return None
     return EnelSpBandeiraTarifariaSurcharge(
-        month=date.fromisoformat(read_text(record.get("DatCompetencia"))),
-        name=read_text(record.get("NomBandeiraAcionada")),
-        rate=read_rate(record.get("VlrAdicionalBandeira")),
+        month=month, name=read_text(record.get("NomBandeiraAcionada")), rate=rate
     )

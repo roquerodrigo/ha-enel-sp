@@ -51,3 +51,30 @@ def test_tax_rates_match_a_real_bill():
     assert 415 * (0.46394 + 0.31182) * tax_rates.gross_up_factor == pytest.approx(
         413.87, abs=0.05
     )
+
+
+@pytest.mark.parametrize("missing", ["icms", "icms_rate"])
+def test_tax_rates_are_undefined_without_the_icms(missing):
+    bill = replace(BILLS[-1], **{missing: None})
+    assert deduce_tax_rates(bill, AUGUST_COMPOSITION) is None
+
+
+@pytest.mark.parametrize("missing", ["taxes", "losses", "energy"])
+def test_tax_rates_are_undefined_without_a_part_of_the_supply(missing):
+    composition = replace(AUGUST_COMPOSITION, **{missing: None})
+    assert deduce_tax_rates(BILLS[-1], composition) is None
+
+
+def test_tax_rates_never_take_the_whole_amount():
+    assert (
+        deduce_tax_rates(replace(BILLS[-1], icms_rate=100), AUGUST_COMPOSITION) is None
+    )
+    only_taxes = replace(
+        AUGUST_COMPOSITION,
+        energy=0.0,
+        distribution=0.0,
+        transmission=0.0,
+        sector_charges=0.0,
+        losses=0.0,
+    )
+    assert deduce_tax_rates(BILLS[-1], only_taxes) is None

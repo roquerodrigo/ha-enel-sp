@@ -121,3 +121,20 @@ def test_price_needs_a_billed_rate_when_no_tariff_matches():
         EnelSpEnergyPriceCalculator(catalog).calculate(_data(bills=bills), TODAY)
         is None
     )
+
+
+def test_price_skips_the_bills_that_miss_a_value():
+    bills = (*BILLS[:2], replace(BILLS[-1], consumption=None))
+    catalog = EnelSpTariffCatalog(tariffs=(), bandeira_tarifaria_surcharges=())
+    price = EnelSpEnergyPriceCalculator(catalog).calculate(_data(bills=bills), TODAY)
+    assert price is not None
+    assert price.tariff_rate == pytest.approx(310.28 / 400)
+
+
+def test_price_does_not_need_the_items_charged_apart():
+    composition = replace(AUGUST_COMPOSITION, other_items=None)
+    price = EnelSpEnergyPriceCalculator(CATALOG).calculate(
+        _data(compositions=(composition,)), TODAY
+    )
+    assert price is not None
+    assert price.other_items is None

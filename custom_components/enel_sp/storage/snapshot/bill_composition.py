@@ -8,10 +8,10 @@ class EnelSpStoredBillComposition(TypedDict):
 
     year: int
     month: int
-    energy: float
-    distribution: float
-    transmission: float
-    sector_charges: float
-    losses: float
-    taxes: float
-    other_items: float
+    energy: float | None
+    distribution: float | None
+    transmission: float | None
+    sector_charges: float | None
+    losses: float | None
+    taxes: float | None
+    other_items: float | None

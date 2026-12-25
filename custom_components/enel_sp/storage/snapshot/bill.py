@@ -8,15 +8,15 @@ class EnelSpStoredBill(TypedDict):
 
     year: int
     month: int
-    amount: float
-    consumption: float
-    days: int
-    daily_consumption: float
+    amount: float | None
+    consumption: float | None
+    days: int | None
+    daily_consumption: float | None
     due_date: str | None
     status_text: str
-    meter_reading: float
-    icms: float
-    icms_rate: float
-    energy_amount: float
-    taxes: float
-    interest: float
+    meter_reading: float | None
+    icms: float | None
+    icms_rate: float | None
+    energy_amount: float | None
+    taxes: float | None
+    interest: float | None

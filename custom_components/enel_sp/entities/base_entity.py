@@ -81,9 +81,9 @@ class EnelSpEntity(CoordinatorEntity[EnelSpPortalCoordinator]):
         )
 
     @property
-    def extra_state_attributes(self) -> Mapping[str, str | int | float]:
+    def extra_state_attributes(self) -> Mapping[str, str | int | float | None]:
         """Expõe a instalação e o mês de faturamento a que o estado se refere."""
-        attributes: dict[str, str | int | float] = {
+        attributes: dict[str, str | int | float | None] = {
             "installation_number": self._installation.number,
             "meter_serial": self._installation.meter_serial,
         }

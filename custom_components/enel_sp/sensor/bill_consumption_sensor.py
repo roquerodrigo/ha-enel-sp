@@ -45,9 +45,11 @@ class EnelSpBillConsumptionSensor(EnelSpEntity, SensorEntity):
         return None if bill is None else dt_util.start_of_local_day(bill.period_start)
 
     @property
-    def extra_state_attributes(self) -> Mapping[str, str | int | float]:
+    def extra_state_attributes(self) -> Mapping[str, str | int | float | None]:
         """Acrescenta a duração do período de faturamento e a média diária."""
-        attributes: dict[str, str | int | float] = dict(super().extra_state_attributes)
+        attributes: dict[str, str | int | float | None] = dict(
+            super().extra_state_attributes
+        )
         bill = self.latest_bill
         if bill is not None:
             attributes["days"] = bill.days

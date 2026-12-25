@@ -34,9 +34,11 @@ class EnelSpBillStatusSensor(EnelSpEntity, SensorEntity):
         return None if bill is None else bill.status.value
 
     @property
-    def extra_state_attributes(self) -> Mapping[str, str | int | float]:
+    def extra_state_attributes(self) -> Mapping[str, str | int | float | None]:
         """Acrescenta o texto da situação exatamente como o portal o exibe."""
-        attributes: dict[str, str | int | float] = dict(super().extra_state_attributes)
+        attributes: dict[str, str | int | float | None] = dict(
+            super().extra_state_attributes
+        )
         bill = self.latest_bill
         if bill is not None:
             attributes["portal_status"] = bill.status_text

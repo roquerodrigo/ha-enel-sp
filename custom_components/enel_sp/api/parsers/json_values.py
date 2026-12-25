@@ -1,9 +1,11 @@
 """Leitura de valores de um payload cujos tipos a origem não garante."""
 
 import json
+import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from ...const import LOGGER
 from ..exceptions import EnelSpApiClientError
 
 if TYPE_CHECKING:
@@ -28,15 +30,20 @@ def read_text(value: JsonValue) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def read_objects(value: JsonValue) -> list[JsonObject]:
-    """Retorna os objetos de uma lista, sem os itens de outro tipo."""
-    if not isinstance(value, list):
-        return []
-    return [item for item in value if isinstance(item, Mapping)]
+def read_number(value: JsonValue, digits: int | None = None) -> float | None:
+    """
+    Lê um número que pode vir como texto, arredondado quando ``digits`` é dado.
 
-
-def read_number(value: JsonValue) -> float:
-    """Lê um campo numérico que pode vir como texto ou estar ausente."""
-    if value in (None, ""):
-        return 0.0
-    return float(value)  # type: ignore[arg-type]
+    Retorna None quando ele falta ou não é um número. Um 0 no lugar entraria nas
+    estatísticas como se fosse uma leitura.
+    """
+    if value is None or value == "":
+        return None
+    try:
+        number = float(value) if isinstance(value, str | int | float) else math.nan
+    except ValueError:
+        number = math.nan
+    if isinstance(value, bool) or not math.isfinite(number):
+        LOGGER.debug("Ignored a field that is not a number")
+        return None
+    return number if digits is None else round(number, digits)

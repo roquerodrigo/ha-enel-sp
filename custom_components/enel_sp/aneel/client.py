@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-import socket
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import aiohttp
@@ -22,7 +22,7 @@ from .parsers import (
 )
 
 if TYPE_CHECKING:
-    from ..models import JsonObject
+    from ..models import JsonObject, JsonValue
 
 REQUEST_TIMEOUT_SECONDS = 60
 _TARIFF_RECORDS_LIMIT = 200
@@ -65,16 +65,12 @@ class EnelSpAneelApiClient:
             sort="DatCompetencia desc",
             limit=_BANDEIRA_TARIFARIA_RECORDS_LIMIT,
         )
-        try:
-            return EnelSpTariffCatalog(
-                tariffs=parse_tariffs(tariff_records),
-                bandeira_tarifaria_surcharges=parse_bandeira_tarifaria_surcharges(
-                    bandeira_tarifaria_records
-                ),
-            )
-        except ValueError as exception:
-            msg = f"Failed to parse the ANEEL tariffs: {exception}"
-            raise EnelSpApiClientError(msg) from exception
+        return EnelSpTariffCatalog(
+            tariffs=parse_tariffs(tariff_records),
+            bandeira_tarifaria_surcharges=parse_bandeira_tarifaria_surcharges(
+                bandeira_tarifaria_records
+            ),
+        )
 
     async def _async_search(
         self,
@@ -84,7 +80,7 @@ class EnelSpAneelApiClient:
         filters: JsonObject,
         sort: str,
         limit: int,
-    ) -> list[JsonObject]:
+    ) -> JsonValue:
         """Consulta um conjunto de dados e retorna os registros da primeira página."""
         params = {
             "resource_id": resource_id,
@@ -93,14 +89,21 @@ class EnelSpAneelApiClient:
             "limit": str(limit),
         }
         try:
-            async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
-                response = await self._session.get(ANEEL_DATASTORE_URL, params=params)
-                response.raise_for_status()
+            async with (
+                asyncio.timeout(REQUEST_TIMEOUT_SECONDS),
+                self._session.get(ANEEL_DATASTORE_URL, params=params) as response,
+            ):
+                if response.status >= HTTPStatus.BAD_REQUEST:
+                    msg = f"Failed to fetch {what}: HTTP {response.status}"
+                    raise EnelSpApiClientCommunicationError(msg)
                 text = await response.text()
-        except TimeoutError as exception:
-            msg = f"Timeout error fetching the ANEEL data - {exception}"
+        except TimeoutError:
+            msg = f"Failed to fetch {what}: no answer in {REQUEST_TIMEOUT_SECONDS} s"
+            raise EnelSpApiClientCommunicationError(msg) from None
+        except (aiohttp.ClientError, OSError) as exception:
+            msg = f"Failed to fetch {what}: {type(exception).__name__}"
             raise EnelSpApiClientCommunicationError(msg) from exception
-        except (aiohttp.ClientError, socket.gaierror) as exception:
-            msg = f"Error fetching the ANEEL data - {exception}"
-            raise EnelSpApiClientCommunicationError(msg) from exception
+        except ValueError:
+            msg = f"Failed to fetch {what}: the answer is not readable"
+            raise EnelSpApiClientError(msg) from None
         return parse_records(text, what)

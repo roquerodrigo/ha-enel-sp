@@ -30,7 +30,12 @@ def find_billed_series(
     têm a mesma tarifa, a subclasse padrão vence a de benefício tarifário.
     """
     for bill in sorted(bills, key=lambda bill: (bill.year, bill.month), reverse=True):
-        if bill.consumption <= 0 or bill.energy_amount <= 0:
+        if (
+            bill.consumption is None
+            or bill.energy_amount is None
+            or bill.consumption <= 0
+            or bill.energy_amount <= 0
+        ):
             continue
         matches = [
             tariff

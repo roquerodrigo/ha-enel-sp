@@ -68,3 +68,17 @@ async def test_remove_deletes_the_saved_payload(hass, hass_storage, sample_paylo
     await store.async_save(sample_payload)
     await store.async_remove()
     assert f"{DOMAIN}.eid" not in hass_storage
+
+
+async def test_missing_values_round_trip(hass, sample_payload):
+    data = sample_payload.installations[ACTIVE_INSTALLATION.number]
+    payload = replace(
+        sample_payload,
+        installations={
+            ACTIVE_INSTALLATION.number: replace(
+                data, bills=(replace(data.bills[0], meter_reading=None, days=None),)
+            )
+        },
+    )
+    await EnelSpSnapshotStore(hass, "eid").async_save(payload)
+    assert await EnelSpSnapshotStore(hass, "eid").async_load() == payload

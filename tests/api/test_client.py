@@ -868,6 +868,14 @@ async def test_get_bills_falls_back_to_the_result_description():
         await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
 
 
+@pytest.mark.parametrize("answer", [{}, {"Body": None}, {"Body": []}])
+async def test_an_answer_without_a_body_is_not_an_empty_history(answer):
+    fake = FakeEnel()
+    fake.usage_history = answer
+    with pytest.raises(EnelSpApiClientError, match="no body"):
+        await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
+
+
 async def test_get_bills_treats_missing_history_as_no_bills():
     fake = FakeEnel()
     fake.usage_history = {"Body": {"E_RESULT": "", "ET_HISTORICO": None}}

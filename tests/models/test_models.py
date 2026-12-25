@@ -82,3 +82,18 @@ def test_tariff_knows_its_base_subclass():
     assert replace(
         CURRENT_RESIDENTIAL_TARIFF, subclass="Não se aplica"
     ).is_base_subclass
+
+
+def test_open_amount_is_unknown_while_an_open_bill_has_no_amount():
+    open_bill = replace(BILLS[-1], status_text="Em aberto", amount=None)
+    data = EnelSpInstallationData(
+        installation=ACTIVE_INSTALLATION, bills=(*BILLS[:2], open_bill)
+    )
+    assert data.open_amount is None
+
+
+def test_open_amount_ignores_a_paid_bill_without_an_amount():
+    data = EnelSpInstallationData(
+        installation=ACTIVE_INSTALLATION, bills=(replace(BILLS[0], amount=None),)
+    )
+    assert data.open_amount == 0.0

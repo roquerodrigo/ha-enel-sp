@@ -69,9 +69,11 @@ class EnelSpEnergyPriceSensor(EnelSpEntity, SensorEntity):
         )
 
     @property
-    def extra_state_attributes(self) -> Mapping[str, str | int | float]:
+    def extra_state_attributes(self) -> Mapping[str, str | int | float | None]:
         """Detalha as parcelas do preço e de onde cada uma veio."""
-        attributes: dict[str, str | int | float] = dict(super().extra_state_attributes)
+        attributes: dict[str, str | int | float | None] = dict(
+            super().extra_state_attributes
+        )
         energy_price = self.energy_price
         if energy_price is None:
             return attributes

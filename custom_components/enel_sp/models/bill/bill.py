@@ -16,23 +16,24 @@ class EnelSpBill:
     Conta de um mês de faturamento, com valores em BRL e energia em kWh.
 
     ``icms_rate`` é a alíquota de ICMS em porcentagem, e ``energy_amount`` é o valor da
-    energia consumida sem tributos nem adicional de bandeira.
+    energia consumida sem tributos nem adicional de bandeira. Um valor que o portal não
+    informou é None.
     """
 
     year: int
     month: int
-    amount: float
-    consumption: float
-    days: int
-    daily_consumption: float
+    amount: float | None
+    consumption: float | None
+    days: int | None
+    daily_consumption: float | None
     due_date: date | None
     status_text: str
-    meter_reading: float
-    icms: float
-    icms_rate: float
-    energy_amount: float
-    taxes: float
-    interest: float
+    meter_reading: float | None
+    icms: float | None
+    icms_rate: float | None
+    energy_amount: float | None
+    taxes: float | None
+    interest: float | None
 
     @property
     def period_start(self) -> date:
