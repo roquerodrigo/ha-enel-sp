@@ -80,8 +80,7 @@
                 "state": {
                     "paid": "Paid",
                     "open": "Open",
-                    "overdue": "Overdue",
-                    "unknown": "Unknown"
+                    "overdue": "Overdue"
                 }
             },
             "meter_reading": {
@@ -99,8 +98,7 @@
                     "green": "Green",
                     "yellow": "Yellow",
                     "red_level_1": "Red level 1",
-                    "red_level_2": "Red level 2",
-                    "unknown": "Unknown"
+                    "red_level_2": "Red level 2"
                 }
             },
             "energy_price": {

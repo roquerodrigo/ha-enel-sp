@@ -14,9 +14,9 @@ from custom_components.enel_sp.models import EnelSpTariffFlag
         ("VERMELHA1", EnelSpTariffFlag.RED_LEVEL_1),
         ("VERMELHA2", EnelSpTariffFlag.RED_LEVEL_2),
         (" amarela ", EnelSpTariffFlag.YELLOW),
-        ("", EnelSpTariffFlag.UNKNOWN),
-        ("AZUL", EnelSpTariffFlag.UNKNOWN),
-        (None, EnelSpTariffFlag.UNKNOWN),
+        ("", None),
+        ("AZUL", None),
+        (None, None),
     ],
 )
 def test_tariff_flag_is_mapped_from_the_portal_code(code, expected):

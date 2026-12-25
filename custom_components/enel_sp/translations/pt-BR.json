@@ -80,8 +80,7 @@
                 "state": {
                     "paid": "Paga",
                     "open": "Em aberto",
-                    "overdue": "Vencida",
-                    "unknown": "Desconhecida"
+                    "overdue": "Vencida"
                 }
             },
             "meter_reading": {
@@ -99,8 +98,7 @@
                     "green": "Verde",
                     "yellow": "Amarela",
                     "red_level_1": "Vermelha patamar 1",
-                    "red_level_2": "Vermelha patamar 2",
-                    "unknown": "Desconhecida"
+                    "red_level_2": "Vermelha patamar 2"
                 }
             },
             "energy_price": {

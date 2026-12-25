@@ -14,7 +14,7 @@ class EnelSpAccount:
 
     enel_id: str
     name: str
-    tariff_flag: EnelSpTariffFlag
+    tariff_flag: EnelSpTariffFlag | None
     installations: tuple[EnelSpInstallation, ...]
 
     @property

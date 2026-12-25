@@ -25,7 +25,7 @@ def parse_account(enel_id: str, body: JsonObject) -> EnelSpAccount:
         enel_id=enel_id,
         name=" ".join(name for name in names if name),
         tariff_flag=_TARIFF_FLAG_BY_PORTAL_CODE.get(
-            read_text(body.get("E_BANDEIRA")).upper(), EnelSpTariffFlag.UNKNOWN
+            read_text(body.get("E_BANDEIRA")).upper()
         ),
         installations=tuple(
             parse_rows(

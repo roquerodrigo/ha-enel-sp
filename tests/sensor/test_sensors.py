@@ -8,6 +8,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from custom_components.enel_sp.api.parsers import parse_account
 from custom_components.enel_sp.const import DOMAIN
 from custom_components.enel_sp.models import (
     EnelSpInstallationData,
@@ -110,9 +111,28 @@ async def test_bill_status_and_flag_states(hass, setup_integration):
     status = _state_by_unique_id(hass, setup_integration, "0123456789_bill_status")
     assert status.state == "paid"
     assert status.attributes["portal_status"] == "Paga"
-    assert status.attributes["options"] == ["paid", "open", "overdue", "unknown"]
+    assert status.attributes["options"] == ["paid", "open", "overdue"]
     flag = _state_by_unique_id(hass, setup_integration, "0123456789_tariff_flag")
     assert flag.state == "yellow"
+
+
+async def test_a_wording_the_integration_does_not_know_is_unknown(
+    hass, setup_integration, mock_api_client
+):
+    account = parse_account("id", {"E_BANDEIRA": "AZUL"})
+    mock_api_client.async_get_account.return_value = replace(
+        ACCOUNT, tariff_flag=account.tariff_flag
+    )
+    mock_api_client.async_get_bills.return_value = (
+        replace(BILLS[-1], status_text="Negociada"),
+    )
+    await setup_integration.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    status = _state_by_unique_id(hass, setup_integration, "0123456789_bill_status")
+    assert status.state == "unknown"
+    assert status.attributes["portal_status"] == "Negociada"
+    flag = _state_by_unique_id(hass, setup_integration, "0123456789_tariff_flag")
+    assert flag.state == "unknown"
 
 
 async def test_last_portal_query_state(hass, setup_integration):
@@ -330,7 +350,6 @@ def test_tariff_flag_sensor(sample_payload):
         "yellow",
         "red_level_1",
         "red_level_2",
-        "unknown",
     ]
 
 

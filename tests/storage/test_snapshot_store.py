@@ -102,3 +102,13 @@ async def test_a_file_readable_by_others_is_read_and_becomes_private(
     await EnelSpSnapshotStore(hass, "eid").async_save(restored)
     assert file.stat().st_mode & 0o777 == 0o600
     assert json.loads(file.read_text())["version"] == 1
+
+
+async def test_an_unknown_flag_is_saved_as_before(hass, hass_storage, sample_payload):
+    payload = replace(
+        sample_payload, account=replace(sample_payload.account, tariff_flag=None)
+    )
+    await EnelSpSnapshotStore(hass, "eid").async_save(payload)
+    account = hass_storage[f"{DOMAIN}.eid"]["data"]["account"]
+    assert account["tariff_flag"] == "unknown"
+    assert await EnelSpSnapshotStore(hass, "eid").async_load() == payload
