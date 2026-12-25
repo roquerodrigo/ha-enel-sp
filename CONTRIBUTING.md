@@ -46,7 +46,7 @@ Rode estes comandos antes de abrir um pull request. O CI roda os mesmos, e o
 ```bash
 uv run ruff format --check .             # formatação
 uv run ruff check .                      # lint
-uv run mypy custom_components/enel_sp    # tipos
+uv run mypy                              # tipos
 uv run pytest                            # testes, a cobertura precisa ficar em 90 % ou mais
 ```
 

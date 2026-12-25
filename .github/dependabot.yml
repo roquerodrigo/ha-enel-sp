@@ -26,8 +26,8 @@ updates:
       timezone: "America/Sao_Paulo"
     groups:
       # O harness é publicado pelo Home Assistant com o mesmo número de versão,
-      # então os dois sobem juntos. O ``hacs.json`` acompanha à mão: o
-      # tests/test_versions.py falha até o mínimo dele ser a versão proposta.
+      # então os dois sobem juntos. O ``hacs.json`` e o ``compose.yaml`` acompanham
+      # à mão: o tests/test_versions.py falha até eles terem a versão proposta.
       home-assistant:
         patterns:
           - "homeassistant"
