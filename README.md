@@ -33,7 +33,7 @@ que você usa no site.
 
 ## Requisitos
 
-- Home Assistant 2026.7.2 ou mais recente.
+- Home Assistant 2026.12.3 ou mais recente.
 - Um cadastro na área do cliente da Enel São Paulo: e-mail ou celular, e a
   senha.
 - Acesso do Home Assistant à internet.
