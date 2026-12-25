@@ -41,7 +41,8 @@ class EnelSpPortalCoordinator(DataUpdateCoordinator["EnelSpPayload"]):
             logger=LOGGER,
             name=DOMAIN,
             update_interval=scan_interval,
-            always_update=False,
+            # O preço da energia também muda com o dia, sem que o portal informe nada.
+            always_update=True,
             config_entry=config_entry,
         )
         self._client = client
