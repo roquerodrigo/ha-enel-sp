@@ -4,9 +4,9 @@ from unittest.mock import MagicMock, patch
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.helpers import device_registry as dr
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.enel_sp import async_remove_config_entry_device
 from custom_components.enel_sp.api import EnelSpApiClientError
 from custom_components.enel_sp.const import DEFAULT_SCAN_INTERVAL_SECONDS, DOMAIN
 from custom_components.enel_sp.models import EnelSpTokens
@@ -99,24 +99,37 @@ async def test_scan_interval_picks_up_options(recorder_mock, hass, mock_api_clie
     assert entry.runtime_data.coordinator.update_interval == timedelta(seconds=600)
 
 
-async def test_remove_device_refuses_an_installation_the_portal_lists(
-    hass, setup_integration
-):
-    device = dr.async_get(hass).async_get_device_by_identifier(
-        (DOMAIN, f"{setup_integration.entry_id}_0123456789"), setup_integration.entry_id
+async def _remove_device(hass, hass_ws_client, entry, number: str) -> bool:
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, f"{entry.entry_id}_{number}")},
     )
-    assert device is not None
-    assert not await async_remove_config_entry_device(hass, setup_integration, device)
+    assert await async_setup_component(hass, "config", {})
+    client = await hass_ws_client(hass)
+    response = await client.remove_device(device.id)
+    await hass.async_block_till_done()
+    return response["success"]
+
+
+async def test_remove_device_refuses_an_installation_the_portal_lists(
+    hass, hass_ws_client, setup_integration
+):
+    assert not await _remove_device(
+        hass, hass_ws_client, setup_integration, "0123456789"
+    )
 
 
 async def test_remove_device_allows_an_installation_the_portal_dropped(
-    hass, setup_integration
+    hass, hass_ws_client, setup_integration
 ):
-    stale = dr.async_get(hass).async_get_or_create(
-        config_entry_id=setup_integration.entry_id,
-        identifiers={(DOMAIN, f"{setup_integration.entry_id}_0100000001")},
-    )
-    assert await async_remove_config_entry_device(hass, setup_integration, stale)
+    assert await _remove_device(hass, hass_ws_client, setup_integration, "0100000001")
+
+
+async def test_remove_device_of_an_unloaded_entry(
+    hass, hass_ws_client, setup_integration
+):
+    await hass.config_entries.async_unload(setup_integration.entry_id)
+    assert await _remove_device(hass, hass_ws_client, setup_integration, "0100000001")
 
 
 async def test_setup_entry_saves_the_portal_data(hass, hass_storage, setup_integration):

@@ -19,6 +19,11 @@ if TYPE_CHECKING:
     )
 
 
+def installation_identifier(entry_id: str, number: str) -> tuple[str, str]:
+    """Retorna o identificador do dispositivo de uma instalação."""
+    return (DOMAIN, f"{entry_id}_{number}")
+
+
 class EnelSpEntity(CoordinatorEntity[EnelSpPortalCoordinator]):
     """Entidade base vinculada a uma instalação da conta do cliente."""
 
@@ -35,17 +40,14 @@ class EnelSpEntity(CoordinatorEntity[EnelSpPortalCoordinator]):
         self._installation = installation
 
     @property
-    def payload(self) -> EnelSpPayload | None:
-        """Retorna o último payload obtido, se houver."""
+    def payload(self) -> EnelSpPayload:
+        """Retorna o último payload obtido."""
         return self.coordinator.data
 
     @property
     def installation_data(self) -> EnelSpInstallationData | None:
         """Retorna a instalação obtida por último, ou None se o portal a removeu."""
-        payload = self.payload
-        if payload is None:
-            return None
-        return payload.installations.get(self._installation.number)
+        return self.payload.installations.get(self._installation.number)
 
     @property
     def latest_bill(self) -> EnelSpBill | None:
@@ -69,10 +71,9 @@ class EnelSpEntity(CoordinatorEntity[EnelSpPortalCoordinator]):
         installation = self._installation
         return DeviceInfo(
             identifiers={
-                (
-                    DOMAIN,
-                    f"{self.coordinator.config_entry.entry_id}_{installation.number}",
-                ),
+                installation_identifier(
+                    self.coordinator.config_entry.entry_id, installation.number
+                )
             },
             name=installation.name,
             manufacturer="Enel",

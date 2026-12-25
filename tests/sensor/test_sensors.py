@@ -131,11 +131,6 @@ def test_last_portal_query_reports_when_the_portal_answered(sample_payload):
     assert sensor.native_value == sample_payload.fetched_at
 
 
-def test_last_portal_query_without_payload_is_unknown():
-    sensor = EnelSpLastPortalQuerySensor(_coordinator(None), ACTIVE_INSTALLATION)
-    assert sensor.native_value is None
-
-
 async def test_devices_are_named_after_the_installation(hass, setup_integration):
     device = dr.async_get(hass).async_get_device_by_identifier(
         (DOMAIN, f"{setup_integration.entry_id}_0123456789"), setup_integration.entry_id
@@ -175,6 +170,41 @@ async def test_installations_dropped_by_the_portal_become_unavailable(
     await hass.async_block_till_done()
     state = _state_by_unique_id(hass, setup_integration, "0123456789_bill_amount")
     assert state.state == "unavailable"
+
+
+async def test_a_deleted_installation_gets_its_sensors_back_when_it_returns(
+    hass, setup_integration
+):
+    coordinator = setup_integration.runtime_data.coordinator
+    payload: EnelSpPayload = coordinator.data
+    without_installations = EnelSpPayload(account=payload.account, installations={})
+    coordinator.async_set_updated_data(without_installations)
+    devices = dr.async_get(hass)
+    [device] = dr.async_entries_for_config_entry(devices, setup_integration.entry_id)
+    devices.async_remove_device(device.id)
+    await hass.async_block_till_done()
+    assert hass.states.async_all("sensor") == []
+
+    coordinator.async_set_updated_data(without_installations)
+    coordinator.async_set_updated_data(payload)
+    await hass.async_block_till_done()
+    assert len(hass.states.async_all("sensor")) == SENSORS_PER_INSTALLATION
+
+
+async def test_an_installation_that_returns_keeps_its_sensors(
+    hass, setup_integration, caplog
+):
+    coordinator = setup_integration.runtime_data.coordinator
+    payload: EnelSpPayload = coordinator.data
+    coordinator.async_set_updated_data(
+        EnelSpPayload(account=payload.account, installations={})
+    )
+    coordinator.async_set_updated_data(payload)
+    await hass.async_block_till_done()
+    state = _state_by_unique_id(hass, setup_integration, "0123456789_bill_amount")
+    assert state.state == "290.7"
+    assert len(hass.states.async_all("sensor")) == SENSORS_PER_INSTALLATION
+    assert "does not generate unique IDs" not in caplog.text
 
 
 def test_bill_amount_sensor(sample_payload):
@@ -302,11 +332,6 @@ def test_tariff_flag_sensor(sample_payload):
         "red_level_2",
         "unknown",
     ]
-
-
-def test_tariff_flag_sensor_before_first_refresh():
-    sensor = EnelSpTariffFlagSensor(_coordinator(None), ACTIVE_INSTALLATION)
-    assert sensor.native_value is None
 
 
 async def test_energy_price_state(hass, setup_integration):
