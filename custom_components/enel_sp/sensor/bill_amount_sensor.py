@@ -45,9 +45,11 @@ class EnelSpBillAmountSensor(EnelSpEntity, SensorEntity):
         return None if bill is None else dt_util.start_of_local_day(bill.period_start)
 
     @property
-    def extra_state_attributes(self) -> Mapping[str, str | int | float]:
+    def extra_state_attributes(self) -> Mapping[str, str | int | float | None]:
         """Acrescenta os tributos e os juros discriminados no valor."""
-        attributes: dict[str, str | int | float] = dict(super().extra_state_attributes)
+        attributes: dict[str, str | int | float | None] = dict(
+            super().extra_state_attributes
+        )
         bill = self.latest_bill
         if bill is not None:
             attributes["icms"] = bill.icms

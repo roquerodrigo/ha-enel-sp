@@ -4,23 +4,26 @@ import re
 from datetime import date
 from typing import TYPE_CHECKING
 
+from ...const import LOGGER
 from ...models import EnelSpBill
-from .json_values import read_number, read_objects, read_text
+from .json_values import read_number, read_text
+from .rows import parse_rows
 
 if TYPE_CHECKING:
     from ...models import JsonObject, JsonValue
 
-_BILLING_PERIOD = re.compile(r"^(\d{4})/(\d{2})$")
+_BILLING_PERIOD = re.compile(r"^([1-9]\d{3})/(0[1-9]|1[0-2])$")
 _SERVICE_DATE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")
 
 
 def parse_bills(body: JsonObject) -> tuple[EnelSpBill, ...]:
     """Monta as contas do ``usagehistory``, da mais antiga à mais nova."""
-    bills = [
-        bill
-        for row in read_objects(body.get("ET_HISTORICO"))
-        if (bill := _parse_bill(row)) is not None
-    ]
+    bills = parse_rows(
+        body.get("ET_HISTORICO"),
+        _parse_bill,
+        key="BILLING_PERIOD",
+        what="the usage history",
+    )
     return tuple(sorted(bills, key=lambda bill: (bill.year, bill.month)))
 
 
@@ -29,21 +32,22 @@ def _parse_bill(row: JsonObject) -> EnelSpBill | None:
     period = _BILLING_PERIOD.match(read_text(row.get("BILLING_PERIOD")))
     if period is None:
         return None
+    days = read_number(row.get("VALOR_DIAS"))
     return EnelSpBill(
         year=int(period.group(1)),
         month=int(period.group(2)),
-        amount=round(read_number(row.get("VALOR_TOTAL")), 2),
+        amount=read_number(row.get("VALOR_TOTAL"), 2),
         consumption=read_number(row.get("VALOR_CONSUMO")),
-        days=int(read_number(row.get("VALOR_DIAS"))),
-        daily_consumption=round(read_number(row.get("VALOR_CONSUMO_DIA")), 3),
+        days=None if days is None else int(days),
+        daily_consumption=read_number(row.get("VALOR_CONSUMO_DIA"), 3),
         due_date=_parse_date(row.get("VENCIMENTO")),
         status_text=read_text(row.get("STATUS")),
         meter_reading=read_number(row.get("VALOR_LEIT_PER1")),
-        icms=round(read_number(row.get("VALOR_ICMS_FAT")), 2),
+        icms=read_number(row.get("VALOR_ICMS_FAT"), 2),
         icms_rate=read_number(row.get("VALOR_ICMS")),
-        energy_amount=round(read_number(row.get("VALOR_DIAS_FAT")), 2),
-        taxes=round(read_number(row.get("VALOR_IMPO")), 2),
-        interest=round(read_number(row.get("VALOR_JUROS")), 2),
+        energy_amount=read_number(row.get("VALOR_DIAS_FAT"), 2),
+        taxes=read_number(row.get("VALOR_IMPO"), 2),
+        interest=read_number(row.get("VALOR_JUROS"), 2),
     )
 
 
@@ -52,4 +56,8 @@ def _parse_date(value: JsonValue) -> date | None:
     match = _SERVICE_DATE.match(read_text(value))
     if match is None or match.group(1) == "0000":
         return None
-    return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    try:
+        return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    except ValueError:
+        LOGGER.debug("Ignored a date that does not exist")
+        return None

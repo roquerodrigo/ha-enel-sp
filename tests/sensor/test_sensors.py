@@ -381,3 +381,33 @@ def test_energy_price_sensor_without_installation():
     payload = EnelSpPayload(account=ACCOUNT, installations={})
     sensor = EnelSpEnergyPriceSensor(_coordinator(payload), ACTIVE_INSTALLATION)
     assert sensor.native_value is None
+
+
+async def test_a_missing_reading_is_unknown_and_never_zero(
+    hass, setup_integration, mock_api_client
+):
+    mock_api_client.async_get_bills.return_value = (
+        *BILLS[:2],
+        replace(
+            BILLS[2],
+            meter_reading=None,
+            consumption=None,
+            amount=None,
+            days=None,
+            status_text="Em aberto",
+        ),
+    )
+    await setup_integration.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    for key in (
+        "meter_reading",
+        "bill_consumption",
+        "bill_amount",
+        "open_bills_amount",
+    ):
+        state = _state_by_unique_id(hass, setup_integration, f"0123456789_{key}")
+        assert state.state == "unknown", key
+    consumption = _state_by_unique_id(
+        hass, setup_integration, "0123456789_bill_consumption"
+    )
+    assert consumption.attributes["days"] is None

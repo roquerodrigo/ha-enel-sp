@@ -26,7 +26,7 @@ class EnelSpEnergyPrice:
     bandeira_tarifaria_surcharge: EnelSpBandeiraTarifariaSurcharge | None
     tax_rates: EnelSpTaxRates
     tax_bill: EnelSpBill
-    other_items: float
+    other_items: float | None
 
     @property
     def rate_before_taxes(self) -> float:

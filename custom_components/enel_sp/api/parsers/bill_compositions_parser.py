@@ -4,20 +4,24 @@ import re
 from typing import TYPE_CHECKING
 
 from ...models import EnelSpBillComposition
-from .json_values import read_number, read_objects, read_text
+from .json_values import read_number, read_text
+from .rows import parse_rows
 
 if TYPE_CHECKING:
     from ...models import JsonObject
 
-_BILLING_PERIOD = re.compile(r"^(\d{2})/(\d{4})$")
+_BILLING_PERIOD = re.compile(r"^(0[1-9]|1[0-2])/([1-9]\d{3})$")
 
 
 def parse_bill_compositions(body: JsonObject) -> tuple[EnelSpBillComposition, ...]:
     """Monta a composição de cada conta do ``validatecomposicaofatura``."""
     return tuple(
-        composition
-        for row in read_objects(body.get("ET_COMPOSICAO"))
-        if (composition := _parse_composition(row)) is not None
+        parse_rows(
+            body.get("ET_COMPOSICAO"),
+            _parse_composition,
+            key="BILLING_PERIOD",
+            what="the bill composition",
+        )
     )
 
 

@@ -1,12 +1,15 @@
+import asyncio
 import json
 import socket
+from contextlib import asynccontextmanager
 from datetime import date
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
 
 from custom_components.enel_sp.aneel import EnelSpAneelApiClient
+from custom_components.enel_sp.aneel.client import REQUEST_TIMEOUT_SECONDS
 from custom_components.enel_sp.api import (
     EnelSpApiClientCommunicationError,
     EnelSpApiClientError,
@@ -53,23 +56,30 @@ def _search_response(records: list[dict]) -> str:
     return json.dumps({"success": True, "result": {"records": records}})
 
 
-def _response(text: str) -> MagicMock:
+def _response(text: str, status: int = 200) -> MagicMock:
     response = MagicMock()
-    response.raise_for_status = MagicMock()
+    response.status = status
     response.text = AsyncMock(return_value=text)
     return response
 
 
-def _client(*texts: str) -> tuple[EnelSpAneelApiClient, MagicMock]:
+def _session(get: AsyncMock) -> MagicMock:
+    @asynccontextmanager
+    async def _get(*args, **kwargs):
+        yield await get(*args, **kwargs)
+
     session = MagicMock()
-    session.get = AsyncMock(side_effect=[_response(text) for text in texts])
-    return EnelSpAneelApiClient(session), session
+    session.get = _get
+    return session
+
+
+def _client(*texts: str) -> tuple[EnelSpAneelApiClient, AsyncMock]:
+    get = AsyncMock(side_effect=[_response(text) for text in texts])
+    return EnelSpAneelApiClient(_session(get)), get
 
 
 def _failing_client(side_effect: BaseException) -> EnelSpAneelApiClient:
-    session = MagicMock()
-    session.get = AsyncMock(side_effect=side_effect)
-    return EnelSpAneelApiClient(session)
+    return EnelSpAneelApiClient(_session(AsyncMock(side_effect=side_effect)))
 
 
 async def test_catalog_converts_the_tariffs_to_brl_per_kwh():
@@ -106,12 +116,12 @@ async def test_catalog_reads_the_bandeira_tarifaria_surcharges():
 
 
 async def test_catalog_filters_the_enel_sp_low_voltage_tariffs():
-    client, session = _client(
+    client, get = _client(
         _search_response([TARIFF_RECORD]),
         _search_response(BANDEIRA_TARIFARIA_RECORDS),
     )
     await client.async_get_catalog()
-    tariff_call, bandeira_tarifaria_call = session.get.await_args_list
+    tariff_call, bandeira_tarifaria_call = get.await_args_list
     assert tariff_call.args == (ANEEL_DATASTORE_URL,)
     params = tariff_call.kwargs["params"]
     assert params["resource_id"] == ANEEL_TARIFFS_RESOURCE_ID
@@ -158,12 +168,63 @@ async def test_invalid_json_raises_api_error():
         await client.async_get_catalog()
 
 
-async def test_malformed_record_raises_api_error():
+async def test_an_unreadable_record_does_not_take_the_others_down():
+    client, _ = _client(
+        _search_response(
+            [
+                {**TARIFF_RECORD, "DatInicioVigencia": "04/07/2026"},
+                {**TARIFF_RECORD, "VlrTUSD": None},
+                TARIFF_RECORD,
+            ]
+        ),
+        _search_response(
+            [
+                {**BANDEIRA_TARIFARIA_RECORDS[0], "VlrAdicionalBandeira": None},
+                BANDEIRA_TARIFARIA_RECORDS[1],
+            ]
+        ),
+    )
+    catalog = await client.async_get_catalog()
+    assert [tariff.rate for tariff in catalog.tariffs] == pytest.approx([0.78938])
+    assert [item.name for item in catalog.bandeira_tarifaria_surcharges] == ["Verde"]
+
+
+async def test_records_in_an_unknown_format_raise_api_error():
     client, _ = _client(
         _search_response([{**TARIFF_RECORD, "DatInicioVigencia": "04/07/2026"}]),
         _search_response(BANDEIRA_TARIFARIA_RECORDS),
     )
     with pytest.raises(EnelSpApiClientError, match="Failed to parse the ANEEL tariffs"):
+        await client.async_get_catalog()
+
+
+async def test_http_error_raises_communication_error():
+    get = AsyncMock(return_value=_response("", status=502))
+    with pytest.raises(EnelSpApiClientCommunicationError, match="HTTP 502"):
+        await EnelSpAneelApiClient(_session(get)).async_get_catalog()
+
+
+async def test_undecodable_answer_raises_api_error():
+    response = _response("")
+    response.text.side_effect = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid")
+    get = AsyncMock(return_value=response)
+    with pytest.raises(EnelSpApiClientError, match="not readable"):
+        await EnelSpAneelApiClient(_session(get)).async_get_catalog()
+
+
+async def test_a_request_without_an_answer_says_so():
+    async def _never_answers(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    assert REQUEST_TIMEOUT_SECONDS == 60
+    client = EnelSpAneelApiClient(_session(_never_answers))
+    with (
+        patch("custom_components.enel_sp.aneel.client.REQUEST_TIMEOUT_SECONDS", 0),
+        pytest.raises(
+            EnelSpApiClientCommunicationError,
+            match=r"^Failed to fetch the ANEEL tariffs: no answer in 0 s$",
+        ),
+    ):
         await client.async_get_catalog()
 
 

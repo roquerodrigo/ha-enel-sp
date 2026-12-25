@@ -110,6 +110,11 @@ def _composition_of(
 def _billed_rate(data: EnelSpInstallationData) -> float | None:
     """Retorna a tarifa efetiva, sem tributos, da conta mais recente com consumo."""
     for bill in reversed(data.bills):
-        if bill.consumption > 0 and bill.energy_amount > 0:
+        if (
+            bill.consumption is not None
+            and bill.energy_amount is not None
+            and bill.consumption > 0
+            and bill.energy_amount > 0
+        ):
             return bill.energy_amount / bill.consumption
     return None

@@ -3,7 +3,8 @@
 from typing import TYPE_CHECKING
 
 from ...models import EnelSpAccount, EnelSpInstallation, EnelSpTariffFlag
-from .json_values import read_objects, read_text
+from .json_values import read_text
+from .rows import parse_rows
 
 if TYPE_CHECKING:
     from ...models import JsonObject
@@ -27,16 +28,23 @@ def parse_account(enel_id: str, body: JsonObject) -> EnelSpAccount:
             read_text(body.get("E_BANDEIRA")).upper(), EnelSpTariffFlag.UNKNOWN
         ),
         installations=tuple(
-            _parse_installation(row)
-            for row in read_objects(body.get("ET_INST"))
-            if read_text(row.get("ANLAGE"))
+            parse_rows(
+                body.get("ET_INST"),
+                _parse_installation,
+                key="ANLAGE",
+                what="the account",
+            )
         ),
     )
 
 
-def _parse_installation(row: JsonObject) -> EnelSpInstallation:
+def _parse_installation(row: JsonObject) -> EnelSpInstallation | None:
+    """Monta uma instalação, ou None quando a linha não tem o número dela."""
+    number = read_text(row.get("ANLAGE"))
+    if not number:
+        return None
     return EnelSpInstallation(
-        number=read_text(row.get("ANLAGE")),
+        number=number,
         nickname=read_text(row.get("APELIDO")),
         address=read_text(row.get("ENDERECO")),
         partner=read_text(row.get("PARTNER")),

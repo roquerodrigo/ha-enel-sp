@@ -75,22 +75,25 @@ class EnelSpStatisticsImporter:
         bills = [
             bill
             for bill in data.bills
-            if last_energy is None or _period_start(bill) > last_energy[0]
+            if (last_energy is None or _period_start(bill) > last_energy[0])
+            and bill.consumption is not None
+            and bill.amount is not None
         ]
 
         energy_rows: list[StatisticData] = []
         cost_rows: list[StatisticData] = []
         for bill in bills:
             start = _period_start(bill)
-            energy_sum += bill.consumption
-            cost_sum += bill.amount
-            energy_rows.append(
-                StatisticData(
-                    start=start, state=bill.meter_reading, sum=round(energy_sum, 3)
-                ),
-            )
+            energy_sum += bill.consumption or 0
+            cost_sum += bill.amount or 0
+            energy_row = StatisticData(start=start, sum=round(energy_sum, 3))
+            if bill.meter_reading is not None:
+                energy_row["state"] = bill.meter_reading
+            energy_rows.append(energy_row)
             cost_rows.append(
-                StatisticData(start=start, state=bill.amount, sum=round(cost_sum, 2)),
+                StatisticData(
+                    start=start, state=bill.amount or 0, sum=round(cost_sum, 2)
+                ),
             )
 
         if bills:
