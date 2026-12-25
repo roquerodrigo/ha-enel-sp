@@ -33,16 +33,6 @@ class EnelSpEnergyPriceSensor(EnelSpEntity, SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 4
 
-    async def async_added_to_hass(self) -> None:
-        """Acompanha também as tarifas, que a ANEEL atualiza no próprio ritmo."""
-        await super().async_added_to_hass()
-        tariff_coordinator = (
-            self.coordinator.config_entry.runtime_data.tariff_coordinator
-        )
-        self.async_on_remove(
-            tariff_coordinator.async_add_listener(self._handle_coordinator_update)
-        )
-
     @property
     def unique_id(self) -> str:
         """Retorna um id único derivado da config entry e da instalação."""
@@ -109,3 +99,13 @@ class EnelSpEnergyPriceSensor(EnelSpEntity, SensorEntity):
         attributes["tax_bill_month"] = energy_price.tax_bill.month
         attributes["other_items"] = energy_price.other_items
         return attributes
+
+    async def async_added_to_hass(self) -> None:
+        """Acompanha também as tarifas, que a ANEEL atualiza no próprio ritmo."""
+        await super().async_added_to_hass()
+        tariff_coordinator = (
+            self.coordinator.config_entry.runtime_data.tariff_coordinator
+        )
+        self.async_on_remove(
+            tariff_coordinator.async_add_listener(self._handle_coordinator_update)
+        )
