@@ -50,10 +50,6 @@ que você usa no site.
 2. Selecione **Instalar**.
 3. Reinicie o Home Assistant.
 
-O Marketplace vem com o Home Assistant 2026.11 e versões posteriores. Nas
-versões anteriores, adicione este repositório ao HACS como repositório
-personalizado do tipo **Integração** e instale a partir de lá.
-
 ### Manual
 
 1. Baixe o `enel_sp.zip` da
@@ -103,13 +99,16 @@ visível se você o renomear no Home Assistant. Todas as entidades são sensores
 | Valor da conta      | BRL                                                  | O valor da conta mais recente                                 |
 | Consumo da conta    | kWh                                                  | A energia faturada na conta mais recente                      |
 | Vencimento da conta | Data e hora                                          | O vencimento da conta mais recente                            |
-| Situação da conta   | Paga, Em aberto, Vencida ou Desconhecida             | Se a conta mais recente já foi paga                           |
+| Situação da conta   | Paga, Em aberto ou Vencida                           | Se a conta mais recente já foi paga                           |
 | Leitura do medidor  | kWh                                                  | O número lido no medidor para a conta mais recente            |
 | Valor em aberto     | BRL                                                  | A soma das contas que ainda não constam como pagas            |
 | Contas em aberto    | Número de contas                                     | Quantas contas ainda não constam como pagas                   |
-| Bandeira tarifária  | Verde, Amarela, Vermelha patamar 1, Vermelha patamar 2 ou Desconhecida | A bandeira em vigor informada pela Enel     |
+| Bandeira tarifária  | Verde, Amarela, Vermelha patamar 1 ou Vermelha patamar 2 | A bandeira em vigor informada pela Enel     |
 | Preço da energia    | BRL/kWh                                              | Quanto custa cada kWh consumido agora, com bandeira e tributos |
 | Última consulta ao portal | Data e hora                                    | Quando a Enel entregou os dados exibidos (fica entre os sensores de diagnóstico do dispositivo) |
+
+Um valor que a Enel não informa, ou uma situação que a integração não
+reconhece, aparece como desconhecido.
 
 Os atributos trazem mais detalhes, úteis em templates e automações:
 
@@ -144,8 +143,10 @@ Home Assistant:
 | `<apelido> Valor da conta`     | BRL     | O valor de cada conta            |
 
 Cada mês fica registrado no primeiro dia do mês da conta, e os meses novos
-entram conforme as contas saem. Você pode usar as duas séries no painel de
-Energia ou num card **Gráfico de estatísticas**.
+entram conforme as contas saem. Se a Enel corrigir uma conta ou publicar um mês
+com atraso, a série é acertada na consulta seguinte, enquanto o mês ainda
+estiver no site. Um mês sem valor fica de fora até a Enel informá-lo. Você pode
+usar as duas séries no painel de Energia ou num card **Gráfico de estatísticas**.
 
 As séries continuam no Home Assistant se você remover a integração. Para
 apagá-las, vá em **Configurações → Ferramentas → Estatísticas**.
@@ -187,8 +188,9 @@ unidades que você não mantém mais na Enel são ignoradas.
 Os últimos dados e a sessão com a Enel ficam salvos no Home Assistant. Depois
 de um reinício, os sensores mostram os valores na hora, e o site da Enel é
 consultado em segundo plano, sem precisar entrar com a senha de novo. A senha
-só volta a ser usada quando a sessão salva deixa de valer. Se o site ficar fora do ar, os sensores mantêm os últimos valores por
-até 24 horas antes de ficarem indisponíveis.
+só volta a ser usada quando a Enel recusa a sessão salva; uma queda da internet
+ou do site não a descarta. Se o site ficar fora do ar, os sensores mantêm os
+últimos valores por até 24 horas antes de ficarem indisponíveis.
 
 ### Preço da energia
 
@@ -235,8 +237,8 @@ ar ou lento. O Home Assistant tenta de novo sozinho. Confira se você consegue
 entrar na área do cliente pelo navegador.
 
 **O Preço da energia fica sem valor.** O cálculo precisa de pelo menos uma
-conta com a composição do valor discriminada. Espere a próxima atualização, ou
-a próxima conta, se a unidade consumidora for nova.
+conta com a composição do valor discriminada e os tributos informados. Espere a
+próxima atualização, ou a próxima conta, se a unidade consumidora for nova.
 
 **A conta nova ainda não apareceu.** A integração mostra o que a área do
 cliente mostra. Se a conta já está no site, espere o intervalo de consulta ou
@@ -254,8 +256,6 @@ arquivo.
   distribuidoras da Enel não funcionam.
 - Os dados são mensais: o consumo vem das contas, não do medidor em tempo
   real.
-- Uma conta que a Enel corrige depois de publicada não é atualizada no
-  histórico.
 - O Preço da energia considera a tarifa convencional de baixa tensão. Em
   outras modalidades, como a tarifa branca, ele usa a tarifa média da última
   conta, que não varia com o horário.

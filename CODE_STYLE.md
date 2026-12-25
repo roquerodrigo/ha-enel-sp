@@ -2,7 +2,7 @@
 
 Convenções de estilo do projeto `ha-enel-sp`. Antes de commitar, execute
 `uv run ruff format --check .`, `uv run ruff check .` e
-`uv run mypy custom_components/enel_sp` — todos devem terminar sem erros.
+`uv run mypy` — todos devem terminar sem erros.
 Em seguida vem `uv run pytest` (com o gate de 90 % de cobertura).
 
 **Sempre leia este arquivo antes de adicionar ou reestruturar código.**
@@ -41,124 +41,126 @@ portanto o português do Brasil é o idioma do repositório.
 
 ## Organização dos arquivos
 
-- **Uma classe de nível superior por arquivo — incluindo TypedDicts e
-  dataclasses.** Várias classes semanticamente relacionadas (famílias de
-  exceções, entidades de sensor de uma plataforma, os payloads tipados e os
-  dados de runtime) são agrupadas em um diretório de pacote, com uma classe por
-  submódulo e um `__init__.py` que reexporta os símbolos públicos.
-  - Exemplo: `exceptions/` contém `api_client_error.py`,
-    `api_client_communication_error.py`, `api_client_authentication_error.py`,
-    além de `__init__.py`.
-  - Exemplo: `data/` contém `post.py`, `config_data.py`, `options_data.py`,
-    `diagnostics_entry.py`, `diagnostics_payload.py`, `runtime.py`, além de um
-    `__init__.py`. Cada TypedDict e cada dataclass tem o próprio arquivo — um
-    `data.py` plano com várias classes é dívida de migração, não um layout
-    válido.
-  - **Flexibilizações**: um TypedDict ou alias `type` consumido por um único
-    módulo pode viver nesse módulo em vez de ter arquivo próprio, e dataclasses
-    folha que descrevem fragmentos do mesmo payload podem dividir um módulo. O
-    layout de pacote com uma classe por submódulo volta a ser o padrão assim
-    que um formato é compartilhado entre módulos.
-- **Aliases `type` são a exceção: ficam em `data/__init__.py`**, junto das
-  reexportações (`JsonPrimitive`, `JsonValue`, `JsonObject`,
-  `EnelSpConfigEntry`), e não em arquivos próprios.
-- **Funções auxiliares** podem ficar no mesmo arquivo da única classe que as
-  usa (ex.: `_verify_response_or_raise` em `api.py`).
-- **O `__init__.py` do pacote da integração** liga `async_setup_entry`,
-  `async_unload_entry`, `async_reload_entry` e nada mais.
+- **A raiz da integração só tem os módulos que o Home Assistant procura pelo
+  nome** (`__init__.py`, `config_flow.py`, `diagnostics.py`), além do `const.py`.
+  Todo o resto fica em um pacote com o nome do seu conceito:
+
+  | Pacote | Contém |
+  |---|---|
+  | `api/` | o cliente do app da Enel: `client.py`, `pkce.py`, `http_response.py`, `parsers/` (resposta para modelo) e `exceptions/` |
+  | `aneel/` | o cliente dos dados abertos da ANEEL e os parsers dele |
+  | `coordinators/` | um coordinator por arquivo |
+  | `entities/` | a entidade base |
+  | `flows/` | o options flow e o formulário das credenciais |
+  | `models/` | os tipos de dados, agrupados por assunto (`account/`, `bill/`, `tariff/`, `price/`, `session/`, `config/`, `diagnostics/`) |
+  | `pricing/` | o cálculo do preço da energia |
+  | `sensor/` | uma entidade por arquivo, e o `__init__.py` com `PARALLEL_UPDATES` e `async_setup_entry` |
+  | `statistics/` | a importação dos meses faturados para as estatísticas |
+  | `storage/` | um `Store` por arquivo, e em `snapshot/` o formato do que é salvo |
+
+- **Uma classe de nível superior por arquivo, sem exceções**: entidades, modelos,
+  TypedDicts, enums e exceções. Uma plataforma é um pacote mesmo com uma única
+  entidade.
+- Agrupe por conceito e depois por tipo. Divida um pacote que comece a misturar
+  dois assuntos, e não repita o nome dele nos arquivos de dentro
+  (`models/bill/status.py`, não `bill_status.py`).
+- Um pacote reexporta no `__init__.py` o que é usado fora dele, e quem está fora
+  importa do pacote, não do arquivo.
+- Uma função auxiliar fica no arquivo da classe que a utiliza, ou em um arquivo
+  com o nome do que ela faz. Aliases `type` ficam junto do modelo que descrevem;
+  os de JSON, em `models/json_types.py`.
+- **O `__init__.py` do pacote da integração** conecta `async_setup_entry`,
+  `async_unload_entry`, `async_remove_entry` e
+  `async_remove_config_entry_device`, e nada mais.
+
+## Modelos
+
+- Um modelo é um **valor limpo**: `@dataclass(frozen=True, slots=True)` com
+  campos e, no máximo, properties que só os leem.
+- Nenhuma conversão dentro dele (`from_api`, `to_dict`), nenhum I/O e nada do Home
+  Assistant. Um parser em `api/parsers/` ou `aneel/parsers/` transforma a resposta
+  no modelo e confere os tipos; o que cruza modelos diferentes, como deduzir as
+  alíquotas ou achar a tarifa de uma conta, fica em `pricing/`.
+- **Um número que a origem não informa é `None`, nunca 0.** Um 0 na leitura do
+  medidor somaria o contador inteiro às estatísticas quando a leitura voltasse. Um
+  total que depende de um valor ausente também é `None`. Os textos do cadastro são
+  a exceção: na falta deles o texto fica vazio.
+- **Uma linha ilegível não derruba as outras**, e uma lista em que nada se aproveita
+  levanta um erro, em vez de passar por vazia. É o que `api/parsers/rows.py` faz.
+- `TypedDict` só para o que é JSON de verdade: os dados e as opções da entry, os
+  diagnósticos e os arquivos de `storage/`.
 
 ## Entidades: uma classe por entidade
 
-- **Uma classe por entidade.** Toda entidade tem a própria classe dedicada —
+- **Uma classe por entidade.** Toda entidade tem a sua própria classe dedicada —
   nunca compartilhe uma classe genérica parametrizada por uma subclasse de
   `EntityDescription` com campos chamáveis como `value_fn` ou `action_fn`.
-  Codifique o comportamento da entidade diretamente na classe, por meio de
-  `@property` e de constantes `_attr_*` em nível de classe (ou de uma instância
-  simples de `EntityDescription` atribuída em nível de classe).
-  - Não escreva uma subclasse `<DOMAIN><Platform>Description` com um campo
-    `value_fn` / `action_fn`.
-  - Escreva `<DOMAIN><Name><Platform>` (ex.: `EnelSpStatusSensor`,
-    `EnelSpCancelButton`, `EnelSpDoorBinarySensor`).
-- O motivo: cada entidade é um contrato discreto; misturá-las em uma classe
-  genérica esconde o contrato atrás de indireção e desestimula o refinamento
-  por entidade (ícones, atributos de estado, lógica própria).
-- **Os ícones das entidades ficam em `icons.json`**
-  (`entity.<platform>.<translation_key>.default`), indexados pela
-  `translation_key` da entidade — não em `_attr_icon`. O arquivo de ícones
-  aceita variantes por estado e por faixa e mantém a apresentação fora do
-  Python.
+  Codifique o comportamento da entidade diretamente na classe, via `@property` e
+  constantes `_attr_*` de nível de classe.
+- O motivo: cada entidade é um contrato distinto; misturá-las em uma classe
+  genérica esconde o contrato atrás de indireção e desestimula o refinamento por
+  entidade (ícones, atributos de estado, lógica própria).
+- **Tudo o que descreve a entidade fica na classe dela**, inclusive o ícone
+  (`_attr_icon`, ou uma propriedade `icon` quando ele acompanha o estado). Só o
+  nome e os textos de estado ficam em `translations/`, um por idioma.
 
 ## Nomenclatura
 
 - Classes públicas têm o prefixo `EnelSp`.
 - Entidades concretas de plataforma terminam com o tipo da entidade:
-  `EnelSpSensor`, `EnelSpBinarySensor`,
-  `EnelSpSwitch`.
+  `EnelSpBillAmountSensor`, `EnelSpMeterReadingSensor`.
 - Classes de exceção terminam com `Error`: `EnelSpApiClientError`,
-  `…CommunicationError`, `…AuthenticationError`.
+  `…CommunicationError`, `…AuthenticationError`, `…TokenRejectedError`.
 - Atributos e funções privados têm o prefixo `_`.
 
 ## Tipagem
 
-**Tipagem estrita. Sem genéricos, sem `Any`.** O mypy (`uv run mypy custom_components/enel_sp`) garante isso.
+**Tipagem estrita. Sem genéricos, sem `Any`.** O mypy (`uv run mypy`) impõe isso.
 
 Proibidos: `typing.Any`, `object` como tipo de valor, `dict` / `list` / `tuple` /
 `set` sem parâmetros, `dict[str, Any]`, `Mapping[str, Any]`.
 
 Obrigatórios:
 
-- `TypedDict` para formatos conhecidos de dict / JSON (veja o pacote `data/`
-  para os exemplos canônicos: `EnelSpPost`, `EnelSpConfigData`,
-  `EnelSpOptionsData`, `EnelSpDiagnosticsPayload`,
-  um por arquivo).
-- `@dataclass` para registros estruturados (`EnelSpData` em
-  `data/runtime.py`).
-- Aliases `type` nomeados para formatos recursivos / compartilhados —
-  `JsonPrimitive`, `JsonValue`, `JsonObject` em `data/__init__.py`.
+- Dataclasses imutáveis para os modelos e `TypedDict` para o que é JSON de
+  verdade (veja "Modelos").
+- Aliases `type` nomeados para estruturas recursivas / compartilhadas —
+  `JsonPrimitive`, `JsonValue`, `JsonObject` em `models/json_types.py`.
 - `frozenset[str]` / `tuple[str, ...]` para coleções fixas de strings.
 - `cast("TypedDictName", value)` nas fronteiras com o framework do HA que nos
-  entregam um tipo permissivo (ex.: `entry.data` é
+  entregam um tipo permissivo (por exemplo, `entry.data` é
   `MappingProxyType[str, Any]`).
 
-Ao estreitar a assinatura de um callback fornecido pelo HA (ex.:
+Ao estreitar a assinatura de um callback fornecido pelo HA (por exemplo,
 `async_step_user`), o mypy reporta `[override]` (violação de Liskov). Adicione
 `# type: ignore[override]` com um comentário de uma linha explicando o
-estreitamento deliberado — veja `config_flow.py` para o exemplo canônico.
+estreitamento deliberado — veja o `config_flow.py` para o exemplo canônico.
 
 ## Propriedades e `__init__`
 
-- **Sempre prefira `@property`** a atribuir valores `_attr_*` no `__init__`.
-  As propriedades são calculadas sob demanda a partir dos campos guardados na
-  classe pai (ex.: `self.coordinator`, `self.entity_description`).
+- **Um valor fixo é uma constante `_attr_*` da classe; um valor que pode mudar é
+  uma `@property`.** `translation_key`, `icon`, `device_class`, `state_class` e
+  `entity_category` são constantes; `unique_id`, `device_info`, `available`, o
+  estado e os atributos são properties.
+- **Nunca atribua `_attr_*` no `__init__` nem em um método.** O estado que a
+  própria entidade guarda é um campo privado lido por uma property.
 - Quando o corpo do `__init__` só chamaria `super().__init__(...)`, omita o
   `__init__` por completo e deixe o Python herdar o da classe pai.
-- Constantes em nível de classe como `_attr_attribution = ATTRIBUTION` e
-  `_attr_has_entity_name = True` são aceitáveis — não dependem do estado da
-  instância.
 
 ## Imports
 
-- Sempre comece todo módulo com `from __future__ import annotations`, para que
-  as anotações de tipo virem strings avaliadas sob demanda e o custo em runtime
-  dos imports sob `if TYPE_CHECKING` seja zero.
-- Imports relativos dentro do mesmo pacote (`from .module import …`) são o
-  padrão.
-- Mova os imports usados apenas em tipos para um bloco `TYPE_CHECKING` (Ruff
-  `TC001`/`TC003`):
-
-  ```python
-  from __future__ import annotations
-  from typing import TYPE_CHECKING
-
-  if TYPE_CHECKING:
-      from collections.abc import Mapping
-      from .data import EnelSpConfigData
-  ```
-
-- Comentários `noqa` são reservados a restrições inevitáveis do framework (ex.:
-  `# noqa: ARG001` para parâmetros de callback do HA que precisam existir mas
-  não são usados). Documente o motivo na própria linha quando não for óbvio.
-  Nunca silencie uma regra para "agradar o ruff" — corrija o código.
+- Sem `from __future__ import annotations`. O Python 3.14 só avalia as anotações
+  quando elas são lidas, então um nome importado sob `TYPE_CHECKING` dispensa
+  aspas. As aspas permanecem em `cast("Name", value)` e nos colchetes de uma
+  classe base.
+- Imports relativos (`from .module import …`, `from ..models import …`) são o
+  padrão, e o `TID252` é ignorado no projeto inteiro.
+- Mova os imports usados apenas para tipagem para um bloco `TYPE_CHECKING`
+  (Ruff `TC001`/`TC003`).
+- Comentários `noqa` são reservados a restrições inevitáveis do framework (por
+  exemplo, `# noqa: ARG001` para parâmetros de callback do HA que precisam
+  existir mas ficam sem uso). Documente o motivo na própria linha quando não for
+  óbvio. Nunca silencie uma regra para "agradar o ruff" — corrija o código.
 
 ## Docstrings
 
@@ -196,80 +198,81 @@ estreitamento deliberado — veja `config_flow.py` para o exemplo canônico.
   ```
 
 - Níveis:
-  - `debug` — resumos de buscas bem-sucedidas, diagnósticos de cada poll.
-  - `info` — eventos únicos do ciclo de vida (setup concluído, fluxo de reauth
-    iniciado).
-  - `warning` — falhas recuperáveis (erro transitório da API, uso de fallback).
+  - `debug` — o que se repete a cada consulta: resumos, linhas ignoradas e falhas
+    dentro do período de tolerância. Depois dele, o próprio coordinator registra a
+    falha uma vez, e a volta também.
+  - `info` — eventos únicos do ciclo de vida.
+  - `warning` — uma condição recuperável que o usuário precisa conhecer e que não se
+    repete a cada consulta.
   - `error` / `exception` — irrecuperável no ciclo atual; use `exception` com
     exceções capturadas dentro de blocos `except` para ter o traceback
     completo.
-- Nunca registre segredos (`token`, `password`, `key`, cabeçalhos completos). O
-  mapeamento `Coordinator → UpdateFailed` deve descartar a forma textual da
-  exceção original quando ela puder expô-los.
+- Nunca registre segredos, nem URLs, formulários ou respostas inteiras. Quando a
+  exceção original pode citá-los, levante a nossa com `from None`: com
+  `from exception` o traceback ainda os imprime.
+- O que os diagnósticos escondem também não vai para o log, a começar pelo número
+  da instalação: os usuários anexam os dois a issues públicas.
 
 ## Mensagens de erro
 
 - Formato: `"Failed to <verb> <object>: <cause>"`, em que `<cause>` é a exceção
   ou um motivo curto. Mantenha-as curtas e fáceis de achar com grep.
-- Valide as entradas antes da chamada de rede, para que os erros exibidos ao
-  usuário apontem para a entrada incorreta e não para um traceback posterior
-  (`config_flow._validate` rejeita credenciais malformadas antes de contatar a
-  API).
 - As exceções próprias seguem a mesma hierarquia:
-  `EnelSpApiClientError` (base) → `…CommunicationError` (timeout, conexão, DNS)
-  e `…AuthenticationError` (401/403). Encapsule os erros brutos do upstream na
-  fronteira do cliente da API; tudo acima só captura a hierarquia própria.
+  `EnelSpApiClientError` (base) → `…CommunicationError` (timeout, conexão, DNS,
+  status HTTP de erro), `…AuthenticationError` (só o formulário de login recusando
+  as credenciais) e `…TokenRejectedError` (o servidor respondeu que não aceita um
+  token). Encapsule os erros brutos do upstream na fronteira do cliente da API;
+  tudo acima só captura a hierarquia própria.
+- As mensagens citam o caminho da requisição, nunca a URL completa, e dizem o
+  motivo mesmo quando a exceção original não tem texto, como num timeout.
 
 ## Coordinator e dados de runtime
 
 - Todo o estado da API passa por `entry.runtime_data: EnelSpData`
-  (`data/runtime.py`). Nunca guarde estado da integração em `hass.data` —
-  `runtime_data` é descartado automaticamente no unload, e o padrão legado
-  `hass.data[DOMAIN][entry_id]` não é.
-- O coordinator é tipado como `DataUpdateCoordinator[EnelSpPost]`
-  (ou o TypedDict que for o seu payload real). `_async_update_data` retorna o
-  payload tipado.
-- Use `await coordinator.async_config_entry_first_refresh()` durante
-  `async_setup_entry` (não `async_refresh()`) — uma primeira atualização que
-  falha levanta `ConfigEntryNotReady`, e o HA tenta de novo com backoff
-  automaticamente.
-- Passe `always_update=False` ao coordinator quando o TypedDict do payload
-  puder ser comparado de forma limpa com `__eq__`; o HA então deixa de chamar
-  os listeners e de gravar estado quando os dados não mudaram.
-- Use `self.async_contexts()` dentro de `_async_update_data` para restringir o
-  trabalho na API às entidades atualmente inscritas — entidades desabilitadas
-  não devem gerar chamadas de rede.
+  (`models/runtime_data.py`), que guarda só o que as entidades e os diagnósticos
+  leem. Nunca guarde estado da integração em `hass.data`.
+- Cada coordinator é tipado com o seu payload
+  (`DataUpdateCoordinator["EnelSpPayload"]`) e recebe a entry e o cliente no
+  construtor.
+- O `EnelSpPortalCoordinator` usa `always_update=True`: a última consulta muda a
+  cada resposta, e o preço da energia muda com o dia, mesmo com o portal fora do ar.
+  O `EnelSpTariffCoordinator` usa `always_update=False`, porque o catálogo se compara
+  por valor.
 - Mapeamento de erros dentro de `_async_update_data`:
-  - Erros de comunicação → `raise UpdateFailed("Failed to …: %s" % err)`. Passe
-    `retry_after=<seconds>` quando o upstream sinalizar um backoff explícito
-    (ex.: `Retry-After` de um HTTP 429).
-  - Erros de autenticação → `raise ConfigEntryAuthFailed(...)` — o HA cancela
-    as próximas atualizações e inicia o fluxo `SOURCE_REAUTH`.
-  - Nunca deixe strings brutas de exceções do upstream chegarem a
-    `UpdateFailed` quando puderem carregar tokens; converta para uma mensagem
-    sanitizada no cliente da API.
+  - Erros do cliente devolvem os últimos dados conhecidos durante
+    `FAILURE_GRACE_PERIOD` (24 h) e só viram `UpdateFailed` depois disso.
+  - Erros de autenticação → `ConfigEntryAuthFailed` — o HA cancela as próximas
+    atualizações e inicia o fluxo `SOURCE_REAUTH`.
+  - Os dois levam uma `translation_key`, porque aparecem na página da integração.
 
 ## Config / options / diagnostics
 
-- `config_flow.py` contém os passos `user`, `reauth`, `reauth_confirm` e
-  `reconfigure`, todos compartilhando um único helper `_validate` e um único
-  construtor `_credentials_schema`.
-- `options_flow.py` contém a única classe `EnelSpOptionsFlow`. Novas chaves de
-  opções entram no TypedDict `EnelSpOptionsData`, em `data/options_data.py`.
+- O `config_flow.py` contém os passos `user`, `reauth`, `reauth_confirm` e
+  `reconfigure`, todos compartilhando um único `_async_validate` e o formulário de
+  `flows/credentials_schema.py`.
+- O `flows/options_flow.py` contém o `EnelSpOptionsFlow`, um
+  `OptionsFlowWithReload`. Não registre um update listener: junto com o
+  `async_update_reload_and_abort` ele recarrega a entry duas vezes. Novas chaves de
+  opção entram no TypedDict `EnelSpOptionsData`, em
+  `models/config/options_data.py`; o formulário grava números com casas decimais.
 - Não há plataforma de Repairs. Ela só entra junto com um problema real que a
-  integração detecte: `repairs.py` com o `async_create_fix_flow` e as strings
-  da issue em `issues.<issue_id>` nos arquivos de tradução.
-- `diagnostics.py` retorna `EnelSpDiagnosticsPayload`. As chaves sensíveis
+  integração detecte: `repairs.py` com o `async_create_fix_flow` e as strings da
+  issue em `issues.<issue_id>` nos arquivos de tradução.
+- O `diagnostics.py` retorna `EnelSpDiagnosticsPayload`, sem o título da entry, que é
+  o login, e funciona também numa entry que falhou ao carregar. As chaves sensíveis
   entram na constante `TO_REDACT: frozenset[str]`.
 
 ## Traduções
 
-- Dois locales: `en.json` e `pt-BR.json`. `tests/test_translations.py`
+- Dois locales: `en.json` e `pt-BR.json`. O `tests/test_translations.py`
   parametriza todos os locales e falha se os conjuntos de chaves aninhadas
   divergirem.
-- As strings de issues de Repairs ficam em `issues.<issue_id>`; as de opções, em
-  `options.step.init.data`; as de fluxo, em `config.step.<step_id>`; os nomes
-  das entidades, em `entity.<platform>.<key>.name`.
+- As strings de opções ficam em `options.step.init`; as de fluxo, em
+  `config.step.<step_id>`; os nomes das entidades, em
+  `entity.<platform>.<key>.name`; os erros exibidos ao usuário, em
+  `exceptions.<key>.message`. Todo campo de formulário tem uma `data_description`.
+- `unknown` e `unavailable` são estados reservados do Home Assistant: nunca entram
+  nas opções de um sensor de enum nem em `entity.<platform>.<key>.state`.
 
 ## Requisitos de publicação no HACS
 
@@ -293,13 +296,13 @@ precisam ficar verdes:
   porque uma config entry representa uma conta de cliente que expõe um
   dispositivo por instalação.
 - `hacs.json`, na raiz do repositório, fixa a versão mínima do core do HA pela
-  chave `homeassistant`. Este é o terceiro pin do HA (veja `CLAUDE.md`).
+  chave `homeassistant`, igual à do `pyproject.toml` (veja `CLAUDE.md`).
 - `hacs.json` declara `"country": ["BR"]` (ISO 3166-1 alpha-2). Um usuário do
   HACS que configura outro país deixa de ver este repositório na loja; a
   Enel São Paulo só atende o Brasil, e é essa chave que define o idioma do
   repositório (veja "Idioma").
 - Os assets de marca ficam em `custom_components/<domain>/brand/` — `icon.png`,
-  `logo.png` (+ variantes `@2x`). O Home Assistant 2026.3+ serve esse diretório
+  `logo.png` (+ variantes `@2x`). O Home Assistant serve esse diretório
   diretamente da integração, antes do CDN do
   [home-assistant/brands](https://github.com/home-assistant/brands), portanto
   nenhuma submissão ao brands é necessária. O diretório só aceita as imagens
@@ -337,9 +340,7 @@ do Home Assistant:
 ```
 
 - `owner=` é sempre `roquerodrigo`; `repository=` é o nome do repositório.
-- O botão usa a imagem do Marketplace com o redirecionamento
-  `hacs_repository`, que abre o HACS antes do Home Assistant 2026.11 e o
-  Marketplace a partir dele.
+- O redirecionamento `hacs_repository` abre o Marketplace.
 - Não há separador `---` depois do cabeçalho: no Marketplace os badges somem,
   e a linha abriria a página.
 - Instalação, Contribuindo e Licença também ficam entre os marcadores. Os
@@ -403,15 +404,16 @@ da release e o `CHANGELOG.md`:
 
 - A configuração do Ruff fica em `pyproject.toml` (`[tool.ruff]`), com `select = ["ALL"]`.
 - A configuração do mypy fica em `pyproject.toml` (`[tool.mypy]`). Execute os
-  dois com `uv run ruff check .` e `uv run mypy custom_components/enel_sp`.
+  dois com `uv run ruff check .` e `uv run mypy`.
 - Após cada mudança, execute `uv run ruff format --check .`,
-  `uv run ruff check .`, `uv run mypy custom_components/enel_sp` e
+  `uv run ruff check .`, `uv run mypy` e
   `uv run pytest`. Os dois gates espelham o CI. `scripts/lint` é um wrapper
   fino que apenas encadeia esses quatro comandos — executá-lo ou executar os
   comandos diretamente é equivalente; o wrapper existe para que CI,
   documentação e hábitos locais compartilhem uma única fonte da verdade.
-- Os testes ficam em `tests/`, espelhando o layout de produção. O gate de 90 %
-  de cobertura (`pyproject.toml`, `[tool.pytest.ini_options]`) impede que código
+- Os testes ficam em `tests/`, espelhando o layout de produção, e o
+  `tests/test_compatibility.py` fixa o contrato com as instalações existentes. O gate
+  de 90 % de cobertura (`pyproject.toml`, `[tool.pytest.ini_options]`) impede que código
   sem teste entre. Quando um teste exercita um estado impossível sob os novos
   tipos, atualize-o ou remova-o — nunca enfraqueça o tipo para satisfazer o
   teste.
