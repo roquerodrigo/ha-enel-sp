@@ -4,6 +4,7 @@ import asyncio
 from datetime import timedelta
 from typing import TYPE_CHECKING, cast
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_SCAN_INTERVAL, Platform
 from homeassistant.helpers.aiohttp_client import (
     async_create_clientsession,
@@ -12,8 +13,9 @@ from homeassistant.helpers.aiohttp_client import (
 
 from .aneel import EnelSpAneelApiClient
 from .api import EnelSpApiClient
-from .const import DEFAULT_SCAN_INTERVAL_SECONDS, DOMAIN
+from .const import DEFAULT_SCAN_INTERVAL_SECONDS
 from .coordinators import EnelSpPortalCoordinator, EnelSpTariffCoordinator
+from .entities import installation_identifier
 from .models import EnelSpData
 from .storage import EnelSpSnapshotStore, EnelSpTokenStore
 
@@ -92,9 +94,17 @@ async def async_remove_config_entry_device(
     entry: EnelSpConfigEntry,
     device_entry: AnyDeviceEntry,
 ) -> bool:
-    """Permite excluir instalações que o portal não lista mais para esta conta."""
-    listed_identifiers = {
-        (DOMAIN, f"{entry.entry_id}_{number}")
-        for number in entry.runtime_data.coordinator.data.installations
+    """
+    Permite excluir instalações que o portal não lista mais para esta conta.
+
+    Uma entry descarregada não diz o que o portal lista; o dispositivo de uma
+    instalação que continua lá volta quando ela é carregada.
+    """
+    listed = (
+        entry.runtime_data.coordinator.data.installations
+        if entry.state is ConfigEntryState.LOADED
+        else {}
+    )
+    return not device_entry.identifiers & {
+        installation_identifier(entry.entry_id, number) for number in listed
     }
-    return not (listed_identifiers & device_entry.identifiers)

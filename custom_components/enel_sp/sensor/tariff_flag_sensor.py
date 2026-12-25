@@ -25,5 +25,4 @@ class EnelSpTariffFlagSensor(EnelSpEntity, SensorEntity):
     @property
     def native_value(self) -> str | None:
         """Retorna a bandeira tarifária da conta do cliente."""
-        payload = self.payload
-        return None if payload is None else payload.account.tariff_flag.value
+        return self.payload.account.tariff_flag.value

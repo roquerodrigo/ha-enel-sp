@@ -34,5 +34,4 @@ class EnelSpLastPortalQuerySensor(EnelSpEntity, SensorEntity):
     @property
     def native_value(self) -> datetime | None:
         """Retorna quando o portal entregou os dados em uso."""
-        payload = self.payload
-        return None if payload is None else payload.fetched_at
+        return self.payload.fetched_at

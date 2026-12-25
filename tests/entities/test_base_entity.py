@@ -2,8 +2,9 @@ from unittest.mock import MagicMock
 
 from custom_components.enel_sp.const import ATTRIBUTION, DOMAIN
 from custom_components.enel_sp.entities import EnelSpEntity
+from custom_components.enel_sp.models import EnelSpPayload
 
-from ..conftest import ACTIVE_INSTALLATION, BILLS, INACTIVE_INSTALLATION
+from ..conftest import ACCOUNT, ACTIVE_INSTALLATION, BILLS, INACTIVE_INSTALLATION
 
 
 def _make_entity(
@@ -44,10 +45,6 @@ def test_device_info_model_keeps_the_portal_nickname():
     assert _make_entity().device_info["model"] == "Casa"
 
 
-def test_installation_data_is_none_before_first_refresh():
-    assert _make_entity(payload=None).installation_data is None
-
-
 def test_installation_data_is_none_once_the_portal_drops_it(sample_payload):
     entity = _make_entity(installation=INACTIVE_INSTALLATION, payload=sample_payload)
     assert entity.installation_data is None
@@ -76,7 +73,9 @@ def test_extra_state_attributes_describe_the_installation_and_bill(sample_payloa
 
 
 def test_extra_state_attributes_without_bill():
-    assert _make_entity(payload=None).extra_state_attributes == {
+    assert _make_entity(
+        payload=EnelSpPayload(account=ACCOUNT, installations={})
+    ).extra_state_attributes == {
         "installation_number": "0123456789",
         "meter_serial": "12345678",
     }
