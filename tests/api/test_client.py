@@ -4,9 +4,12 @@ import hashlib
 import json
 import socket
 import time
+import traceback
+from contextlib import asynccontextmanager
 from datetime import date
 from typing import NamedTuple
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import aiohttp
 import pytest
@@ -18,7 +21,7 @@ from custom_components.enel_sp.api import (
     EnelSpApiClientCommunicationError,
     EnelSpApiClientError,
 )
-from custom_components.enel_sp.api.client import _sanitized_error_text
+from custom_components.enel_sp.api.client import REQUEST_TIMEOUT_SECONDS
 from custom_components.enel_sp.const import (
     ACCOUNTS_BASE_URL,
     APP_REDIRECT_URI,
@@ -56,6 +59,14 @@ PASSWORD_LOGIN = [
 ]
 
 
+SAVED_EXPIRED_TOKENS = EnelSpTokens(
+    enel_id=ENEL_ID,
+    refresh_token="refresh-9",
+    services_token="old.services.token",
+    services_token_expires_at=1.0,
+)
+
+
 def _jwt(claims: dict) -> str:
     def encode(value: dict) -> str:
         return (
@@ -69,7 +80,7 @@ ID_TOKEN = _jwt({"sub": ENEL_ID, "exp": 4_000_000_000})
 
 
 def _services_token(expires_at: float) -> str:
-    return _jwt({"cpf_cnpj": "x", "exp": int(expires_at)})
+    return _jwt({"jti": str(uuid4()), "exp": int(expires_at)})
 
 
 ACCOUNT = {
@@ -186,11 +197,6 @@ def _response(
     response = MagicMock()
     response.status = status
     response.headers = {} if location is None else {"Location": location}
-    response.raise_for_status = MagicMock()
-    if status >= 400:
-        response.raise_for_status.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(), history=(), status=status
-        )
     response.text = AsyncMock(return_value=body)
     return response
 
@@ -295,15 +301,23 @@ class FakeEnel:
         return [call.url for call in self.calls]
 
 
-def _client(fake: FakeEnel) -> EnelSpApiClient:
+def _session(handler) -> MagicMock:
+    @asynccontextmanager
+    async def _request(method, url, **kwargs):
+        yield await handler(method, url, **kwargs)
+
     session = MagicMock()
-    session.request = AsyncMock(side_effect=fake.request)
-    return EnelSpApiClient(username="user@example.com", password="p", session=session)
+    session.request = _request
+    return session
+
+
+def _client(fake: FakeEnel) -> EnelSpApiClient:
+    return EnelSpApiClient(
+        username="user@example.com", password="p", session=_session(fake.request)
+    )
 
 
 def _client_with_tokens(fake: FakeEnel, tokens: EnelSpTokens | None):
-    session = MagicMock()
-    session.request = AsyncMock(side_effect=fake.request)
     saved: list[EnelSpTokens] = []
 
     async def _save(new_tokens: EnelSpTokens) -> None:
@@ -312,17 +326,23 @@ def _client_with_tokens(fake: FakeEnel, tokens: EnelSpTokens | None):
     client = EnelSpApiClient(
         username="user@example.com",
         password="p",
-        session=session,
+        session=_session(fake.request),
         tokens=tokens,
         on_tokens_changed=_save,
     )
     return client, saved
 
 
+async def _never_answers(*_args, **_kwargs):
+    await asyncio.Event().wait()
+
+
 def _failing_client(side_effect: BaseException) -> EnelSpApiClient:
-    session = MagicMock()
-    session.request = AsyncMock(side_effect=side_effect)
-    return EnelSpApiClient(username="u", password="p", session=session)
+    return EnelSpApiClient(
+        username="u",
+        password="p",
+        session=_session(AsyncMock(side_effect=side_effect)),
+    )
 
 
 def _override(fake: FakeEnel, url: str, response: MagicMock) -> None:
@@ -513,7 +533,7 @@ async def test_login_without_id_token_raises_api_error():
 async def test_login_with_rejected_code_is_not_a_credentials_error():
     fake = FakeEnel()
     _override(fake, TOKEN_URL, _response("", status=401))
-    with pytest.raises(EnelSpApiClientError, match="obtain the user tokens") as error:
+    with pytest.raises(EnelSpApiClientError, match="tokenUid/Get: HTTP 401") as error:
         await _client(fake).async_login()
     assert not isinstance(error.value, EnelSpApiClientAuthenticationError)
 
@@ -521,11 +541,16 @@ async def test_login_with_rejected_code_is_not_a_credentials_error():
 async def test_login_with_rejected_id_token_is_not_a_credentials_error():
     fake = FakeEnel()
     _override(fake, SERVICES_TOKEN_URL, _response("", status=401))
-    with pytest.raises(
-        EnelSpApiClientError, match="open the services session"
-    ) as error:
+    with pytest.raises(EnelSpApiClientError, match="token: HTTP 401") as error:
         await _client(fake).async_login()
     assert not isinstance(error.value, EnelSpApiClientAuthenticationError)
+
+
+async def test_login_with_an_id_token_without_a_subject_raises_api_error():
+    fake = FakeEnel()
+    fake.id_token = _jwt({"exp": 4_000_000_000})
+    with pytest.raises(EnelSpApiClientError, match="names nobody"):
+        await _client(fake).async_login()
 
 
 async def test_login_without_services_token_raises_api_error():
@@ -571,16 +596,71 @@ async def test_expired_token_is_renewed_with_the_refresh_token():
     ]
 
 
-async def test_rejected_refresh_token_falls_back_to_the_password():
+@pytest.mark.parametrize("status", [400, 401, 403])
+async def test_rejected_refresh_token_falls_back_to_the_password(status):
     fake = FakeEnel()
-    fake.services_token_lifetime = 30
-    client = _client(fake)
-    await client.async_login()
-    fake.valid_refresh_token = None
-    fake.idp_session = False
+    _override(fake, REFRESH_URL, _response(status=status))
+    client, saved = _client_with_tokens(fake, SAVED_EXPIRED_TOKENS)
     await client.async_get_account()
-    assert len(fake.calls_to(REFRESH_URL)) == 2
-    assert len(fake.calls_to(COMMONAUTH_URL)) == 2
+    assert len(fake.calls_to(REFRESH_URL)) == 1
+    assert len(fake.calls_to(COMMONAUTH_URL)) == 1
+    assert saved[0].refresh_token is None
+
+
+async def _drop_connection(_call):
+    raise aiohttp.ServerDisconnectedError
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(_never_answers, id="timeout"),
+        pytest.param(_drop_connection, id="connection"),
+        pytest.param(AsyncMock(return_value=_response(status=500)), id="500"),
+        pytest.param(AsyncMock(return_value=_response(status=503)), id="503"),
+        pytest.param(AsyncMock(return_value=_response("<html>")), id="not-json"),
+        pytest.param(AsyncMock(return_value=_response("{}")), id="no-tokens"),
+    ],
+)
+async def test_failed_renewal_keeps_the_refresh_token(failure):
+    fake = FakeEnel()
+    fake.valid_refresh_token = SAVED_EXPIRED_TOKENS.refresh_token
+
+    async def _request(method, url, **kwargs):
+        if str(url) == REFRESH_URL and failing:
+            return await failure(url)
+        return await fake.request(method, url, **kwargs)
+
+    saved = []
+    client = EnelSpApiClient(
+        "u",
+        "p",
+        _session(_request),
+        tokens=SAVED_EXPIRED_TOKENS,
+        on_tokens_changed=AsyncMock(side_effect=saved.append),
+    )
+    failing = True
+    with (
+        patch("custom_components.enel_sp.api.client.REQUEST_TIMEOUT_SECONDS", 0.01),
+        pytest.raises(EnelSpApiClientError) as error,
+    ):
+        await client.async_get_account()
+    assert not isinstance(error.value, EnelSpApiClientAuthenticationError)
+    assert saved == []
+    assert fake.calls == []
+
+    failing = False
+    await client.async_get_account()
+    assert fake.urls() == [REFRESH_URL, SERVICES_TOKEN_URL, LOGIN_URL]
+
+
+async def test_a_new_refresh_token_is_saved_even_without_an_id_token():
+    fake = FakeEnel()
+    _override(fake, REFRESH_URL, _response('{"refresh_token": "refresh-10"}'))
+    client, saved = _client_with_tokens(fake, SAVED_EXPIRED_TOKENS)
+    with pytest.raises(EnelSpApiClientError, match="no id_token"):
+        await client.async_get_account()
+    assert [tokens.refresh_token for tokens in saved] == ["refresh-10"]
 
 
 async def test_rejected_services_token_is_renewed_once():
@@ -598,23 +678,43 @@ async def test_fresh_token_rejected_again_is_not_a_credentials_error():
     client = _client(fake)
     await client.async_login()
     fake.rejected_services_calls = 2
-    with pytest.raises(EnelSpApiClientError, match="fresh token") as error:
+    with pytest.raises(EnelSpApiClientError, match="getloginv2: HTTP 401") as error:
         await client.async_get_account()
     assert not isinstance(error.value, EnelSpApiClientAuthenticationError)
 
 
 async def test_concurrent_calls_open_one_session():
     fake = FakeEnel()
-    session = MagicMock()
 
     async def _yielding_request(method, url, **kwargs):
         await asyncio.sleep(0)
         return await fake.request(method, url, **kwargs)
 
-    session.request = AsyncMock(side_effect=_yielding_request)
-    client = EnelSpApiClient(username="user@example.com", password="p", session=session)
+    client = EnelSpApiClient(
+        username="user@example.com",
+        password="p",
+        session=_session(_yielding_request),
+    )
     await asyncio.gather(client.async_get_account(), client.async_get_account())
     assert fake.urls() == [*PASSWORD_LOGIN, LOGIN_URL, LOGIN_URL]
+
+
+async def test_concurrent_calls_renew_a_rejected_token_once():
+    fake = FakeEnel()
+
+    async def _yielding_request(method, url, **kwargs):
+        await asyncio.sleep(0)
+        return await fake.request(method, url, **kwargs)
+
+    client = EnelSpApiClient(
+        username="user@example.com",
+        password="p",
+        session=_session(_yielding_request),
+    )
+    await client.async_login()
+    fake.rejected_services_calls = 2
+    await asyncio.gather(client.async_get_account(), client.async_get_account())
+    assert len(fake.calls_to(REFRESH_URL)) == 1
 
 
 async def test_saved_valid_session_skips_the_login():
@@ -839,41 +939,79 @@ async def test_non_object_json_raises_api_error():
         await _client(fake).async_get_bills(ACTIVE_INSTALLATION)
 
 
-async def test_request_timeout_raises_communication_error():
-    with pytest.raises(EnelSpApiClientCommunicationError, match="Timeout"):
-        await _failing_client(TimeoutError("timed out")).async_login()
+def test_the_portal_has_a_minute_to_answer():
+    assert REQUEST_TIMEOUT_SECONDS == 60
 
 
-async def test_request_client_error_raises_communication_error():
-    with pytest.raises(EnelSpApiClientCommunicationError, match="Error fetching"):
-        await _failing_client(aiohttp.ClientError("refused")).async_login()
+async def test_a_request_without_an_answer_says_so():
+    client = EnelSpApiClient("u", "p", _session(_never_answers))
+    with (
+        patch("custom_components.enel_sp.api.client.REQUEST_TIMEOUT_SECONDS", 0),
+        pytest.raises(
+            EnelSpApiClientCommunicationError,
+            match=r"^Failed to fetch /oauth2/authorize: no answer in 0 s$",
+        ),
+    ):
+        await client.async_login()
 
 
-async def test_request_socket_error_raises_communication_error():
-    with pytest.raises(EnelSpApiClientCommunicationError, match="Error fetching"):
-        await _failing_client(socket.gaierror("dns")).async_login()
+@pytest.mark.parametrize(
+    ("error", "cause"),
+    [
+        (aiohttp.ClientError("refused"), "ClientError"),
+        (socket.gaierror("dns"), "gaierror"),
+        (TimeoutError(), "no answer in 60 s"),
+    ],
+)
+async def test_transport_errors_are_communication_errors(error, cause):
+    with pytest.raises(EnelSpApiClientCommunicationError, match=cause):
+        await _failing_client(error).async_login()
 
 
-async def test_request_unexpected_exception_raises_api_error():
-    with pytest.raises(EnelSpApiClientError, match="Failed to process"):
-        await _failing_client(RuntimeError("boom")).async_login()
-
-
-async def test_request_http_error_raises_communication_error():
+@pytest.mark.parametrize("status", [403, 404, 500, 503])
+async def test_http_errors_are_communication_errors(status):
     fake = FakeEnel()
-    _override(fake, AUTHORIZE_URL, _response(status=500))
-    with pytest.raises(EnelSpApiClientCommunicationError):
+    _override(fake, AUTHORIZE_URL, _response(status=status))
+    with pytest.raises(EnelSpApiClientCommunicationError, match=f"HTTP {status}"):
         await _client(fake).async_login()
 
 
-def test_sanitized_error_text_redacts_the_query_string():
-    exception = aiohttp.ClientError(
-        "Cannot connect to https://accounts.enel.com/oauth2/authorize?code=secret"
-    )
-    sanitized = _sanitized_error_text(exception)
-    assert "secret" not in sanitized
-    assert sanitized.endswith("authorize?<redacted>")
+async def test_a_401_outside_the_login_form_is_not_a_credentials_error():
+    fake = FakeEnel()
+    _override(fake, AUTHORIZE_URL, _response(status=401))
+    with pytest.raises(EnelSpApiClientError) as error:
+        await _client(fake).async_login()
+    assert not isinstance(error.value, EnelSpApiClientAuthenticationError)
 
 
-def test_sanitized_error_text_keeps_text_without_a_query_string():
-    assert _sanitized_error_text(TimeoutError("timed out")) == "timed out"
+async def test_an_unreadable_redirect_is_an_api_error():
+    fake = FakeEnel()
+    _override(fake, AUTHORIZE_URL, _redirect("https://[broken"))
+    with pytest.raises(EnelSpApiClientError, match="not readable"):
+        await _client(fake).async_login()
+
+
+async def test_an_undecodable_answer_is_an_api_error():
+    fake = FakeEnel()
+    response = _response()
+    response.text.side_effect = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid")
+    _override(fake, LOGIN_URL, response)
+    with pytest.raises(EnelSpApiClientError, match="not readable"):
+        await _client(fake).async_login()
+
+
+async def test_errors_never_carry_the_query_string():
+    fake = FakeEnel()
+
+    async def _failing_authorize(method, url, **kwargs):
+        if URL(url).path == URL(TENANT_AUTHORIZE_URL).path:
+            msg = f"Cannot connect to {url}"
+            raise aiohttp.ClientError(msg)
+        return await fake.request(method, url, **kwargs)
+
+    client = EnelSpApiClient("u", "p", _session(_failing_authorize))
+    with pytest.raises(EnelSpApiClientCommunicationError) as error:
+        await client.async_login()
+    printed = "".join(traceback.format_exception(error.value))
+    assert "/t/carbon.super/oauth2/authorize: ClientError" in printed
+    assert "key-123" not in printed

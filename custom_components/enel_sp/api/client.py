@@ -1,11 +1,10 @@
 """Cliente da API do app oficial da Enel São Paulo."""
 
 import asyncio
-import re
-import socket
 import time
 from dataclasses import replace
 from datetime import UTC, datetime
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
@@ -28,6 +27,7 @@ from .exceptions import (
     EnelSpApiClientAuthenticationError,
     EnelSpApiClientCommunicationError,
     EnelSpApiClientError,
+    EnelSpApiClientTokenRejectedError,
 )
 from .http_response import EnelSpHttpResponse
 from .parsers import (
@@ -50,18 +50,18 @@ if TYPE_CHECKING:
         EnelSpBillComposition,
         EnelSpInstallation,
         JsonObject,
-        JsonValue,
     )
 
 
-_URL_QUERY_STRING = re.compile(r"\?\S*")
-
-_REQUEST_TIMEOUT_SECONDS = 60
+REQUEST_TIMEOUT_SECONDS = 60
 _TOKEN_EXPIRY_MARGIN_SECONDS = 60
 _MAX_AUTHORIZATION_REDIRECTS = 5
-_HTTP_UNAUTHORIZED = 401
-_HTTP_SESSION_EXPIRED = 498
 _AUTH_FAILURE_QUERY = "authFailure"
+_APP_REDIRECT = URL(APP_REDIRECT_URI)
+_EXPIRED_SERVICES_TOKEN_STATUSES = frozenset({HTTPStatus.UNAUTHORIZED, 498})
+# O provedor recusa um refresh_token vencido com um 400 que não se distingue de
+# outras recusas.
+_REJECTED_REFRESH_TOKEN_STATUSES = frozenset(range(400, 500))
 _CHANNEL = "ZINT"
 _WEB_SYSTEM = "WEB"
 _REQUESTED_FLAG = "X"
@@ -74,30 +74,15 @@ _APP_HEADERS: Mapping[str, str] = {
 }
 
 
-def _verify_response_or_raise(response: aiohttp.ClientResponse) -> None:
-    """Transforma os erros de sessão dos serviços em erros de autenticação."""
-    if response.status in (_HTTP_UNAUTHORIZED, _HTTP_SESSION_EXPIRED):
-        msg = "The services session is not authenticated"
-        raise EnelSpApiClientAuthenticationError(msg)
-    response.raise_for_status()
-
-
-def _sanitized_error_text(exception: BaseException) -> str:
-    """
-    Remove as query strings de URL do texto de erro do upstream antes do log.
-
-    As bibliotecas de cliente HTTP citam a URL da requisição nas mensagens de exceção, e
-    o Home Assistant grava no log a mensagem de um ``UpdateFailed`` a cada atualização
-    que falha. O provedor de identidade carrega a sessão de login e o código de
-    autorização na query string, portanto ela é ocultada na saída.
-    """
-    return _URL_QUERY_STRING.sub("?<redacted>", str(exception))
+def _returned_to_app(url: URL) -> bool:
+    """Indica se o provedor redirecionou ao deep link do app."""
+    return (url.scheme, url.host) == (_APP_REDIRECT.scheme, _APP_REDIRECT.host)
 
 
 def _describe_redirect(response: EnelSpHttpResponse) -> str:
     """Resume uma resposta inesperada do provedor sem vazar a query string."""
-    target = URL(response.location)
-    destination = f"{target.host}{target.path}" if response.location else "nowhere"
+    location = response.location
+    destination = f"{location.host or ''}{location.path}" if location else "nowhere"
     return f"HTTP {response.status} to {destination}"
 
 
@@ -185,46 +170,46 @@ class EnelSpApiClient:
         """
         Executa uma chamada aos serviços com um token válido.
 
-        Um 401 com um token recém-emitido não diz nada sobre as credenciais, então a
-        segunda recusa vira um erro comum da API e não abre o reauth.
+        Uma recusa a um token recém-emitido não diz nada sobre as credenciais, então a
+        segunda é um erro comum da API e não abre o reauth.
         """
-        await self._async_ensure_services_session(force=False)
+        services_token = await self._async_services_token()
         try:
             return await call()
-        except EnelSpApiClientAuthenticationError:
+        except EnelSpApiClientTokenRejectedError:
             LOGGER.debug("Services token rejected; renewing the session")
-        await self._async_ensure_services_session(force=True)
-        try:
-            return await call()
-        except EnelSpApiClientAuthenticationError as exception:
-            msg = "Failed to call the services: a fresh token was rejected"
-            raise EnelSpApiClientError(msg) from exception
+        await self._async_services_token(rejected=services_token)
+        return await call()
 
-    async def _async_ensure_services_session(self, *, force: bool) -> None:
-        """Renova o ``enel-jwt-token`` quando ele expirou ou foi recusado."""
+    async def _async_services_token(self, *, rejected: str | None = None) -> str | None:
+        """
+        Retorna o ``enel-jwt-token``, renovado se ele expirou ou é o recusado.
+
+        Duas chamadas simultâneas podem ter o mesmo token recusado; a segunda encontra
+        aqui o que a primeira já renovou.
+        """
         async with self._login_lock:
-            if not force and self._services_token_is_valid():
-                return
-            await self._async_open_services_session(await self._async_renew_id_token())
-
-    def _services_token_is_valid(self) -> bool:
-        """Indica se há um ``enel-jwt-token`` longe de expirar."""
-        return (
-            self._tokens.services_token is not None
-            and time.time() < self._tokens.services_token_expires_at
-        )
+            if (
+                self._tokens.services_token in (None, rejected)
+                or time.time() >= self._tokens.services_token_expires_at
+            ):
+                await self._async_open_services_session(
+                    await self._async_renew_id_token()
+                )
+            return self._tokens.services_token
 
     async def _async_renew_id_token(self) -> str:
         """
         Obtém um ``id_token`` novo, pelo ``refresh_token`` quando há um.
 
-        O provedor recusa um ``refresh_token`` vencido com um 400 que não se distingue
-        de outras falhas, então qualquer erro na renovação cai no login com a senha.
+        Só a recusa do provedor descarta o ``refresh_token`` e volta à senha. Numa
+        falha de rede ou do próprio provedor ele continua valendo para a próxima
+        tentativa.
         """
         if self._tokens.refresh_token is not None:
             try:
                 return await self._async_refresh_id_token(self._tokens.refresh_token)
-            except EnelSpApiClientError as exception:
+            except EnelSpApiClientTokenRejectedError as exception:
                 LOGGER.debug("Refresh token rejected; logging in again: %s", exception)
                 await self._async_store_tokens(
                     replace(self._tokens, refresh_token=None)
@@ -245,15 +230,13 @@ class EnelSpApiClient:
             state=state,
             nonce=random_url_safe_text(16),
         )
-        landing = await self._request(str(authorize_url))
+        landing = await self._async_request(authorize_url)
         redirect = (
             landing
-            if landing.location.startswith(APP_REDIRECT_URI)
+            if _returned_to_app(landing.location)
             else await self._async_submit_credentials(landing)
         )
-        authorization = URL(
-            redirect.location.replace(APP_REDIRECT_URI, "https://app.invalid/", 1)
-        ).query
+        authorization = redirect.location.query
         code = authorization.get("code")
         if not code or authorization.get("state") != state:
             msg = "Failed to log in: the identity provider returned no valid code"
@@ -274,31 +257,31 @@ class EnelSpApiClient:
         self, landing: EnelSpHttpResponse
     ) -> EnelSpHttpResponse:
         """Envia as credenciais e segue o provedor até o deep link do app."""
-        session_data_key = URL(landing.location).query.get("sessionDataKey")
+        session_data_key = landing.location.query.get("sessionDataKey")
         if not session_data_key:
             msg = (
                 "Failed to log in: the identity provider did not start a session, "
                 f"got {_describe_redirect(landing)}"
             )
             raise EnelSpApiClientError(msg)
-        reply = await self._request(
-            f"{ACCOUNTS_BASE_URL}/commonauth",
-            data={
+        reply = await self._async_request(
+            URL(f"{ACCOUNTS_BASE_URL}/commonauth"),
+            form={
                 "username": self._username,
                 "password": self._password,
                 "sessionDataKey": session_data_key,
                 "tocommonauth": "true",
             },
         )
-        if _AUTH_FAILURE_QUERY in URL(reply.location).query:
+        if _AUTH_FAILURE_QUERY in reply.location.query:
             msg = "Failed to log in: the identity provider rejected the credentials"
             raise EnelSpApiClientAuthenticationError(msg)
         for _ in range(_MAX_AUTHORIZATION_REDIRECTS):
-            if reply.location.startswith(APP_REDIRECT_URI):
+            if _returned_to_app(reply.location):
                 return reply
-            if URL(reply.location).host != URL(ACCOUNTS_BASE_URL).host:
+            if reply.location.host != URL(ACCOUNTS_BASE_URL).host:
                 break
-            reply = await self._request(reply.location)
+            reply = await self._async_request(reply.location)
         msg = (
             "Failed to log in: the identity provider did not return to the app, "
             f"got {_describe_redirect(reply)}"
@@ -314,46 +297,52 @@ class EnelSpApiClient:
                 "redirect_uri": APP_REDIRECT_URI,
                 "Source_Channel": APP_SOURCE_CHANNEL,
             },
+            rejection_statuses=_REJECTED_REFRESH_TOKEN_STATUSES,
         )
         LOGGER.debug("Refreshed the Enel identity token")
         return id_token
 
-    async def _async_request_user_tokens(self, path: str, body: JsonObject) -> str:
+    async def _async_request_user_tokens(
+        self,
+        path: str,
+        body: JsonObject,
+        rejection_statuses: frozenset[int] = frozenset(),
+    ) -> str:
         """
         Pede os tokens do usuário e guarda o ``refresh_token`` que veio junto.
 
         O ``refresh_token`` gira a cada uso e o anterior deixa de valer, então o
         novo é guardado antes de qualquer outra coisa.
         """
-        try:
-            reply = await self._request(f"{IDENTITY_GATEWAY_URL}/{path}", json=body)
-        except EnelSpApiClientAuthenticationError as exception:
-            msg = f"Failed to obtain the user tokens: {exception}"
-            raise EnelSpApiClientError(msg) from exception
+        reply = await self._async_request(
+            URL(f"{IDENTITY_GATEWAY_URL}/{path}"),
+            body=body,
+            rejection_statuses=rejection_statuses,
+        )
         tokens = parse_user_tokens(reply.text)
+        if tokens.refresh_token is not None:
+            await self._async_store_tokens(
+                replace(self._tokens, refresh_token=tokens.refresh_token)
+            )
         if tokens.id_token is None:
             msg = "Failed to obtain the user tokens: no id_token"
             raise EnelSpApiClientError(msg)
-        await self._async_store_tokens(
-            replace(self._tokens, refresh_token=tokens.refresh_token)
-        )
         return tokens.id_token
 
     async def _async_open_services_session(self, id_token: str) -> None:
         """Troca o ``id_token`` pelo ``enel-jwt-token`` dos serviços."""
-        enel_id = parse_token_claims(id_token).subject or ""
-        try:
-            reply = await self._request(
-                f"{SERVICES_BASE_URL}/exp-autenticar-aux-pro/api/token",
-                json={"jwks-base64": id_token},
-                headers={
-                    "client_id": APP_SERVICES_CLIENT_ID,
-                    "client_secret": APP_SERVICES_CLIENT_SECRET,
-                },
-            )
-        except EnelSpApiClientAuthenticationError as exception:
-            msg = f"Failed to open the services session: {exception}"
-            raise EnelSpApiClientError(msg) from exception
+        enel_id = parse_token_claims(id_token).subject
+        if enel_id is None:
+            msg = "Failed to open the services session: the id_token names nobody"
+            raise EnelSpApiClientError(msg)
+        reply = await self._async_request(
+            URL(f"{SERVICES_BASE_URL}/exp-autenticar-aux-pro/api/token"),
+            body={"jwks-base64": id_token},
+            headers={
+                "client_id": APP_SERVICES_CLIENT_ID,
+                "client_secret": APP_SERVICES_CLIENT_SECRET,
+            },
+        )
         token = parse_services_token(reply.text)
         await self._async_store_tokens(
             replace(
@@ -457,59 +446,69 @@ class EnelSpApiClient:
             },
             "Body": {"I_CANAL": _CHANNEL, **request_body},
         }
-        reply = await self._request(
-            f"{SERVICES_BASE_URL}/{gateway}/api/{path}",
-            json=payload,
+        reply = await self._async_request(
+            URL(f"{SERVICES_BASE_URL}/{gateway}/api/{path}"),
+            body=payload,
             headers={
                 "enel-jwt-token": self._tokens.services_token or "",
                 "tid": request_id,
                 "sid": self._session_id,
             },
+            rejection_statuses=_EXPIRED_SERVICES_TOKEN_STATUSES,
         )
         return parse_service_body(reply.text, what)
 
-    async def _request(
+    async def _async_request(
         self,
-        url: str,
+        url: URL,
         *,
-        data: Mapping[str, str] | None = None,
-        json: Mapping[str, JsonValue] | None = None,
+        form: Mapping[str, str] | None = None,
+        body: JsonObject | None = None,
         headers: Mapping[str, str] | None = None,
+        rejection_statuses: frozenset[int] = frozenset(),
     ) -> EnelSpHttpResponse:
         """
         Executa um POST quando há corpo, senão um GET, sem seguir redirecionamentos.
 
         O provedor de identidade termina num deep link ``enelfd://`` que nenhum
         cliente HTTP abre, então os redirecionamentos são seguidos à mão.
+
+        ``rejection_statuses`` são os status com que este endereço recusa o token
+        enviado. Os erros citam só o caminho e são levantados com ``from None``: a
+        query string leva a sessão de login e o código de autorização, e o aiohttp
+        cita a URL nas mensagens dele.
         """
-        method = "get" if data is None and json is None else "post"
         try:
-            async with asyncio.timeout(_REQUEST_TIMEOUT_SECONDS):
-                response = await self._session.request(
-                    method=method,
+            async with (
+                asyncio.timeout(REQUEST_TIMEOUT_SECONDS),
+                self._session.request(
+                    method="get" if form is None and body is None else "post",
                     url=url,
-                    data=data,
-                    json=json,
+                    data=form,
+                    json=body,
                     headers={**_APP_HEADERS, **(headers or {})},
                     allow_redirects=False,
-                )
-                _verify_response_or_raise(response)
+                ) as response,
+            ):
+                if response.status in rejection_statuses:
+                    msg = f"Failed to fetch {url.path}: HTTP {response.status}"
+                    raise EnelSpApiClientTokenRejectedError(msg)
+                if response.status >= HTTPStatus.BAD_REQUEST:
+                    msg = f"Failed to fetch {url.path}: HTTP {response.status}"
+                    raise EnelSpApiClientCommunicationError(msg)
                 return EnelSpHttpResponse(
                     status=response.status,
-                    location=response.headers.get("Location", ""),
+                    location=URL(response.headers.get("Location", "")),
                     text=await response.text(),
                 )
-
-        except TimeoutError as exception:
-            detail = _sanitized_error_text(exception)
-            msg = f"Timeout error fetching information - {detail}"
-            raise EnelSpApiClientCommunicationError(msg) from exception
-        except (aiohttp.ClientError, socket.gaierror) as exception:
-            detail = _sanitized_error_text(exception)
-            msg = f"Error fetching information - {detail}"
-            raise EnelSpApiClientCommunicationError(msg) from exception
-        except EnelSpApiClientError:
-            raise
-        except Exception as exception:
-            msg = f"Failed to process the API response: {exception}"
-            raise EnelSpApiClientError(msg) from exception
+        except TimeoutError:
+            msg = (
+                f"Failed to fetch {url.path}: no answer in {REQUEST_TIMEOUT_SECONDS} s"
+            )
+            raise EnelSpApiClientCommunicationError(msg) from None
+        except (aiohttp.ClientError, OSError) as exception:
+            msg = f"Failed to fetch {url.path}: {type(exception).__name__}"
+            raise EnelSpApiClientCommunicationError(msg) from None
+        except ValueError:
+            msg = f"Failed to fetch {url.path}: the answer is not readable"
+            raise EnelSpApiClientError(msg) from None

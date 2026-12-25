@@ -1,6 +1,6 @@
 """Tokens que mantêm a sessão do cliente com a Enel."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,6 +14,6 @@ class EnelSpTokens:
     """
 
     enel_id: str = ""
-    refresh_token: str | None = None
-    services_token: str | None = None
+    refresh_token: str | None = field(default=None, repr=False)
+    services_token: str | None = field(default=None, repr=False)
     services_token_expires_at: float = 0.0
