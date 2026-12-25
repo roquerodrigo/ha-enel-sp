@@ -53,7 +53,10 @@ class EnelSpPortalCoordinator(DataUpdateCoordinator["EnelSpPayload"]):
         try:
             payload = await self._fetch_payload()
         except EnelSpApiClientAuthenticationError as exception:
-            raise ConfigEntryAuthFailed(exception) from exception
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN,
+                translation_key="invalid_auth",
+            ) from exception
         except EnelSpApiClientError as exception:
             return self._handle_failure(exception)
 
@@ -124,11 +127,7 @@ class EnelSpPortalCoordinator(DataUpdateCoordinator["EnelSpPayload"]):
         try:
             return await self._client.async_get_bill_compositions(installation)
         except EnelSpApiClientError as exception:
-            LOGGER.warning(
-                "Failed to fetch the bill composition of %s: %s",
-                installation.number,
-                exception,
-            )
+            LOGGER.debug("Keeping the last known bill composition: %s", exception)
         last_known_data: EnelSpPayload | None = self.data
         last_known_installation = (
             last_known_data.installations.get(installation.number)
@@ -157,9 +156,11 @@ class EnelSpPortalCoordinator(DataUpdateCoordinator["EnelSpPayload"]):
             last_known_data is not None
             and now - self._first_failure_at < FAILURE_GRACE_PERIOD
         ):
-            LOGGER.warning(
-                "Failed to fetch data; serving the last known values: %s", exception
-            )
+            LOGGER.debug("Serving the last known portal data: %s", exception)
             return last_known_data
 
-        raise UpdateFailed(exception) from exception
+        raise UpdateFailed(
+            translation_domain=DOMAIN,
+            translation_key="update_failed",
+            translation_placeholders={"error": str(exception)},
+        ) from exception

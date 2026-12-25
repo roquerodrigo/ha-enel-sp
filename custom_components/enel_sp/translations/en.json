@@ -110,5 +110,16 @@
                 "name": "Last portal query"
             }
         }
+    },
+    "exceptions": {
+        "invalid_auth": {
+            "message": "Enel rejected the login or the password."
+        },
+        "update_failed": {
+            "message": "Failed to query the Enel portal: {error}"
+        },
+        "tariffs_update_failed": {
+            "message": "Failed to query the ANEEL tariffs: {error}"
+        }
     }
 }

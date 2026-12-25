@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -99,8 +100,11 @@ async def test_update_data_skips_the_history_import_on_failure(
 async def test_update_data_raises_update_failed_on_api_error(hass):
     coord, client = _make_coordinator(hass)
     client.async_get_account.side_effect = EnelSpApiClientError("down")
-    with pytest.raises(UpdateFailed):
+    with pytest.raises(UpdateFailed) as error:
         await coord._async_update_data()
+    assert error.value.translation_domain == DOMAIN
+    assert error.value.translation_key == "update_failed"
+    assert error.value.translation_placeholders == {"error": "down"}
 
 
 async def test_update_data_raises_update_failed_when_bills_fail(hass):
@@ -113,8 +117,14 @@ async def test_update_data_raises_update_failed_when_bills_fail(hass):
 async def test_update_data_raises_auth_failed_on_auth_error(hass):
     coord, client = _make_coordinator(hass)
     client.async_get_account.side_effect = EnelSpApiClientAuthenticationError("no")
-    with pytest.raises(ConfigEntryAuthFailed):
+    with pytest.raises(ConfigEntryAuthFailed) as error:
         await coord._async_update_data()
+    assert error.value.translation_domain == DOMAIN
+    assert error.value.translation_key == "invalid_auth"
+
+
+def test_an_outage_shorter_than_a_day_is_absorbed():
+    assert timedelta(days=1) == FAILURE_GRACE_PERIOD
 
 
 async def test_update_data_serves_last_known_data_within_grace_period(
@@ -222,3 +232,34 @@ async def test_update_data_fetches_bills_and_compositions_concurrently(hass):
     payload = await coord._async_update_data()
     assert sorted(started) == ["bills", "compositions"]
     assert payload.installations[ACTIVE_INSTALLATION.number].bills == BILLS
+
+
+async def test_the_poll_after_a_failure_recovers_without_a_reload(
+    hass, setup_integration, mock_api_client
+):
+    coord = setup_integration.runtime_data.coordinator
+    coord._first_failure_at = dt_util.utcnow() - FAILURE_GRACE_PERIOD
+    mock_api_client.async_get_account.side_effect = EnelSpApiClientError("down")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.casa_bill_amount").state == "unavailable"
+    mock_api_client.async_get_account.side_effect = None
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.casa_bill_amount").state == "290.7"
+
+
+@pytest.mark.parametrize("method", ["async_get_account", "async_get_bill_compositions"])
+async def test_failures_never_log_what_diagnostics_redact(
+    hass, setup_integration, mock_api_client, caplog, method
+):
+    caplog.clear()
+    getattr(mock_api_client, method).side_effect = EnelSpApiClientError("down")
+    await setup_integration.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    records = [record for record in caplog.records if record.name.endswith("enel_sp")]
+    assert records
+    assert ACTIVE_INSTALLATION.number not in "".join(
+        record.getMessage() for record in records
+    )
+    assert max(record.levelno for record in records) == logging.DEBUG

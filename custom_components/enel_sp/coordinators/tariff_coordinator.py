@@ -49,9 +49,10 @@ class EnelSpTariffCoordinator(DataUpdateCoordinator["EnelSpTariffCatalog"]):
         except EnelSpApiClientError as exception:
             last_known_catalog: EnelSpTariffCatalog | None = self.data
             if last_known_catalog is None:
-                raise UpdateFailed(exception) from exception
-            LOGGER.warning(
-                "Failed to fetch the ANEEL tariffs; serving the last known ones: %s",
-                exception,
-            )
+                raise UpdateFailed(
+                    translation_domain=DOMAIN,
+                    translation_key="tariffs_update_failed",
+                    translation_placeholders={"error": str(exception)},
+                ) from exception
+            LOGGER.debug("Serving the last known ANEEL tariffs: %s", exception)
             return last_known_catalog
