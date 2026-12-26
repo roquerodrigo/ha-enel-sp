@@ -198,9 +198,10 @@ async def test_records_in_an_unknown_format_raise_api_error():
         await client.async_get_catalog()
 
 
-async def test_http_error_raises_communication_error():
-    get = AsyncMock(return_value=_response("", status=502))
-    with pytest.raises(EnelSpApiClientCommunicationError, match="HTTP 502"):
+@pytest.mark.parametrize("status", [400, 502])
+async def test_http_error_raises_communication_error(status):
+    get = AsyncMock(return_value=_response("", status=status))
+    with pytest.raises(EnelSpApiClientCommunicationError, match=f"HTTP {status}"):
         await EnelSpAneelApiClient(_session(get)).async_get_catalog()
 
 
