@@ -83,8 +83,9 @@ portanto o português do Brasil é o idioma do repositório.
   alíquotas ou achar a tarifa de uma conta, fica em `pricing/`.
 - **Um número que a origem não informa é `None`, nunca 0.** Um 0 na leitura do
   medidor somaria o contador inteiro às estatísticas quando a leitura voltasse. Um
-  total que depende de um valor ausente também é `None`. Os textos do cadastro são
-  a exceção: na falta deles o texto fica vazio.
+  total que depende de um valor ausente também é `None`. Há duas exceções: os textos
+  do cadastro, que ficam vazios, e os tributos e as parcelas da composição, em que
+  um campo em branco significa que nada foi cobrado (`read_charge`).
 - **Uma linha ilegível não derruba as outras**, e uma lista em que nada se aproveita
   levanta um erro, em vez de passar por vazia. É o que `api/parsers/rows.py` faz.
 - `TypedDict` só para o que é JSON de verdade: os dados e as opções da entry, os

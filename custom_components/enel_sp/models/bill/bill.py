@@ -17,7 +17,7 @@ class EnelSpBill:
 
     ``icms_rate`` é a alíquota de ICMS em porcentagem, e ``energy_amount`` é o valor da
     energia consumida sem tributos nem adicional de bandeira. Um valor que o portal não
-    informou é None.
+    informou é None, menos nos tributos, em que um campo em branco é um 0.
     """
 
     year: int

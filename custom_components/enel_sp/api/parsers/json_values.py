@@ -53,3 +53,15 @@ def read_number(value: JsonValue, digits: int | None = None) -> float | None:
         LOGGER.debug("Ignored a field that is not a number")
         return None
     return number if digits is None else round(number, digits)
+
+
+def read_charge(value: JsonValue, digits: int | None = None) -> float | None:
+    """
+    Lê uma parcela da conta, em que um campo em branco significa que não foi cobrada.
+
+    Vale para os tributos e a composição, que não são contadores: sem isso, uma conta
+    isenta de ICMS deixaria o preço da energia sem valor.
+    """
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return 0.0
+    return read_number(value, digits)

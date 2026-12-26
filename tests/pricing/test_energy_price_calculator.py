@@ -3,6 +3,10 @@ from datetime import date
 
 import pytest
 
+from custom_components.enel_sp.api.parsers import (
+    parse_bill_compositions,
+    parse_bills,
+)
 from custom_components.enel_sp.models import (
     EnelSpBillComposition,
     EnelSpEnergyPriceSource,
@@ -138,3 +142,38 @@ def test_price_does_not_need_the_items_charged_apart():
     )
     assert price is not None
     assert price.other_items is None
+
+
+def test_price_of_a_bill_exempt_from_icms():
+    [bill] = parse_bills(
+        {
+            "ET_HISTORICO": [
+                {
+                    "BILLING_PERIOD": "2026/08",
+                    "VALOR_CONSUMO": 100,
+                    "VALOR_DIAS_FAT": 60,
+                    "VALOR_ICMS": "",
+                    "VALOR_ICMS_FAT": None,
+                }
+            ]
+        }
+    )
+    compositions = parse_bill_compositions(
+        {
+            "ET_COMPOSICAO": [
+                {
+                    "BILLING_PERIOD": "08/2026",
+                    "ENERGIA": 40,
+                    "DISTRIBUICAO": 20,
+                    "TRIBUTOS": 3,
+                    "PERDAS": None,
+                }
+            ]
+        }
+    )
+    price = EnelSpEnergyPriceCalculator(None).calculate(
+        _data(bills=(bill,), compositions=compositions), TODAY
+    )
+    assert price is not None
+    assert price.tax_rates.icms == 0
+    assert price.price == pytest.approx(0.6 / (1 - 3 / 63))

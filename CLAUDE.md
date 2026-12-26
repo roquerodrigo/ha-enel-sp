@@ -84,7 +84,7 @@ A integração segue o padrão `DataUpdateCoordinator` do HA; a organização do
 
 ### Preço da energia
 
-- O `pricing/` não fixa nenhum valor da instalação: a classe de consumo vem da conta mais recente cujo `VALOR_DIAS_FAT` (energia sem tributos) fecha com uma tarifa de aplicação da ANEEL, o ICMS vem de `VALOR_ICMS` (alíquota, em %) e o PIS/COFINS é deduzido da composição da conta (`TRIBUTOS` menos o ICMS, sobre o fornecimento menos o ICMS), porque a base do PIS/COFINS exclui o ICMS. Uma conta em que falta um desses valores é pulada.
+- O `pricing/` não fixa nenhum valor da instalação: a classe de consumo vem da conta mais recente cujo `VALOR_DIAS_FAT` (energia sem tributos) fecha com uma tarifa de aplicação da ANEEL, o ICMS vem de `VALOR_ICMS` (alíquota, em %) e o PIS/COFINS é deduzido da composição da conta (`TRIBUTOS` menos o ICMS, sobre o fornecimento menos o ICMS), porque a base do PIS/COFINS exclui o ICMS. Um tributo ou uma parcela em branco vale 0, porque é assim que uma conta isenta chega; um valor ilegível é `None`, e a conta é pulada.
 - O catálogo da ANEEL tem o próprio coordinator (`coordinators/tariff_coordinator.py`), cuja primeira atualização não é obrigatória: uma ANEEL fora do ar não pode impedir o setup das contas. Pela mesma razão, uma falha na composição da conta nunca derruba a atualização das contas nem abre reauth.
 - O preço muda com o dia, e não só com os dados: a bandeira troca na virada do mês. Por isso o `EnelSpPortalCoordinator` avisa os sensores a cada consulta (`always_update=True`), mesmo quando ela falha dentro da tolerância e o payload é o mesmo.
 

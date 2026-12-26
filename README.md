@@ -107,8 +107,9 @@ visível se você o renomear no Home Assistant. Todas as entidades são sensores
 | Preço da energia    | BRL/kWh                                              | Quanto custa cada kWh consumido agora, com bandeira e tributos |
 | Última consulta ao portal | Data e hora                                    | Quando a Enel entregou os dados exibidos (fica entre os sensores de diagnóstico do dispositivo) |
 
-Um valor que a Enel não informa, ou uma situação que a integração não
-reconhece, aparece como desconhecido.
+Uma leitura, um consumo ou um valor que a Enel não informa, ou uma situação que a
+integração não reconhece, aparece como desconhecido. Já um tributo ou uma parcela
+da composição em branco conta como não cobrado, ou seja, zero.
 
 Os atributos trazem mais detalhes, úteis em templates e automações:
 
@@ -237,8 +238,8 @@ ar ou lento. O Home Assistant tenta de novo sozinho. Confira se você consegue
 entrar na área do cliente pelo navegador.
 
 **O Preço da energia fica sem valor.** O cálculo precisa de pelo menos uma
-conta com a composição do valor discriminada e os tributos informados. Espere a
-próxima atualização, ou a próxima conta, se a unidade consumidora for nova.
+conta com a composição do valor discriminada. Espere a próxima atualização, ou a
+próxima conta, se a unidade consumidora for nova.
 
 **A conta nova ainda não apareceu.** A integração mostra o que a área do
 cliente mostra. Se a conta já está no site, espere o intervalo de consulta ou
