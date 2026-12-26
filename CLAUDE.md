@@ -79,7 +79,7 @@ A integração segue o padrão `DataUpdateCoordinator` do HA; a organização do
 ### Estatísticas
 
 - Os treze meses faturados vão para as estatísticas de longo prazo, não para entidades: o `statistics/importer.py` grava `enel_sp:<installation>_energy` (kWh, `unit_class` energy, leitura do medidor como estado) e `_cost` (BRL) com `async_add_external_statistics`, e reenvia os metadados a cada atualização para que os nomes acompanhem o idioma.
-- **Cada importação confere todos os meses que o portal mantém**, e o `statistics/revision.py` devolve só as linhas que mudam. A soma é acumulada, então um mês corrigido ou publicado com atraso regrava também os seguintes. Um mês que o portal não informa mais mantém o que já acrescentava à soma, e um mês sem valor nunca vira 0.
+- **Cada importação confere todos os meses que o portal mantém**, e o `statistics/revision.py` devolve só as linhas que mudam. Um mês só é recalculado quando a conta dele mudou, pelo estado guardado ou em relação à consulta anterior (o estado da série de energia é a leitura, que não denuncia um consumo corrigido); nos demais vale o que está na soma, para não desfazer um ajuste feito à mão pelo usuário. A soma é acumulada, então um mês corrigido ou publicado com atraso regrava também os seguintes. Um mês que o portal não informa mais mantém o que já acrescentava à soma, e um mês sem valor nunca vira 0.
 - As linhas são casadas pelo mês, e não pelo instante: o início guardado é a meia-noite local do fuso em que a linha foi gravada.
 - Por causa delas o `manifest.json` declara `recorder` em `dependencies`, e todo teste que configura uma entry precisa da fixture `recorder_mock` (`tests/conftest.py` também sobrescreve `mock_recorder_before_hass`).
 

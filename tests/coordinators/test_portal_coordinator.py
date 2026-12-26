@@ -80,12 +80,18 @@ async def test_last_known_data_keeps_when_the_portal_answered(hass, sample_paylo
     assert payload.fetched_at == sample_payload.fetched_at
 
 
-async def test_update_data_imports_the_history(hass, importer):
+async def test_update_data_imports_the_history(hass, importer, sample_payload):
     coord, _ = _make_coordinator(hass)
     payload = await coord._async_update_data()
     importer.assert_called_once_with(hass)
-    imported = list(importer.return_value.async_import.await_args.args[0])
-    assert imported == list(payload.installations.values())
+    importer.return_value.async_import.assert_awaited_once_with(
+        payload.installations, {}
+    )
+    coord.data = sample_payload
+    payload = await coord._async_update_data()
+    importer.return_value.async_import.assert_awaited_with(
+        payload.installations, sample_payload.installations
+    )
 
 
 async def test_update_data_skips_the_history_import_on_failure(
