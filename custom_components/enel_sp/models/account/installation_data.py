@@ -6,17 +6,25 @@ from typing import TYPE_CHECKING
 from ..bill import EnelSpBillStatus
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from ..bill import EnelSpBill, EnelSpBillComposition
     from .installation import EnelSpInstallation
 
 
 @dataclass(frozen=True, slots=True)
 class EnelSpInstallationData:
-    """Uma instalação com as suas contas, da mais antiga à mais nova."""
+    """
+    Uma instalação com as suas contas, da mais antiga à mais nova.
+
+    ``fetched_at`` só existe quando as contas são mais antigas que o payload, porque a
+    última consulta desta instalação falhou.
+    """
 
     installation: EnelSpInstallation
     bills: tuple[EnelSpBill, ...]
     compositions: tuple[EnelSpBillComposition, ...] = ()
+    fetched_at: datetime | None = None
 
     @property
     def latest_bill(self) -> EnelSpBill | None:

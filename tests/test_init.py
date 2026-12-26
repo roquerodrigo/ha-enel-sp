@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
@@ -125,6 +126,16 @@ async def test_remove_device_allows_an_installation_the_portal_dropped(
     hass, hass_ws_client, setup_integration
 ):
     assert await _remove_device(hass, hass_ws_client, setup_integration, "0100000001")
+
+
+async def test_remove_device_refuses_an_installation_that_is_failing(
+    hass, hass_ws_client, setup_integration
+):
+    coordinator = setup_integration.runtime_data.coordinator
+    coordinator.async_set_updated_data(replace(coordinator.data, installations={}))
+    assert not await _remove_device(
+        hass, hass_ws_client, setup_integration, "0123456789"
+    )
 
 
 async def test_remove_device_of_an_unloaded_entry(

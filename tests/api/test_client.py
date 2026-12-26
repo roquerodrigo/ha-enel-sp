@@ -853,6 +853,13 @@ async def test_get_bills_rebuilds_the_history_before_reading_it():
     assert body["Body"]["I_VKONT"] == "123456789012"
 
 
+@pytest.mark.parametrize("answer", [{}, {"Body": None}, {"Header": {}}])
+async def test_rebuilding_the_history_needs_no_body(answer):
+    fake = FakeEnel()
+    fake.show_bills = answer
+    assert len(await _client(fake).async_get_bills(ACTIVE_INSTALLATION)) == 3
+
+
 async def test_get_bills_reports_bills_service_errors():
     fake = FakeEnel()
     fake.show_bills = {"Body": {"E_RESULT": "E", "E_MSG": "Falha ao listar as contas"}}

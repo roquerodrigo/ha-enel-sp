@@ -10,10 +10,17 @@ if TYPE_CHECKING:
     from ...models import JsonObject
 
 
-def parse_service_body(text: str, what: str) -> JsonObject:
-    """Retorna o ``Body``, levantando um erro quando o serviço recusou o pedido."""
+def parse_service_body(text: str, what: str, *, is_required: bool = True) -> JsonObject:
+    """
+    Retorna o ``Body``, levantando um erro quando o serviço recusou o pedido.
+
+    A falta dele também é um erro, para não passar por uma resposta vazia, a menos que
+    quem chama não vá lê-lo (``is_required=False``).
+    """
     body = parse_json_object(text, what).get("Body")
     if not isinstance(body, Mapping):
+        if not is_required:
+            return {}
         msg = f"Failed to fetch {what}: the answer has no body"
         raise EnelSpApiClientError(msg)
     if body.get("E_RESULT"):
