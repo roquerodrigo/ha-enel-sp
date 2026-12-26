@@ -1,10 +1,17 @@
 {
   "domain": "enel_sp",
   "name": "Enel São Paulo",
+  "categories": [
+    "energy.meters_monitoring",
+    "energy.energy_prices"
+  ],
   "codeowners": [
     "@roquerodrigo"
   ],
   "config_flow": true,
+  "connectivity": [
+    "cloud"
+  ],
   "dependencies": [
     "recorder"
   ],
