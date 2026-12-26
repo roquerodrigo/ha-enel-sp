@@ -101,10 +101,11 @@ async def async_remove_config_entry_device(
     instalação que continua lá volta quando ela é carregada.
     """
     listed = (
-        entry.runtime_data.coordinator.data.installations
+        entry.runtime_data.coordinator.data.account.active_installations
         if entry.state is ConfigEntryState.LOADED
-        else {}
+        else ()
     )
     return not device_entry.identifiers & {
-        installation_identifier(entry.entry_id, number) for number in listed
+        installation_identifier(entry.entry_id, installation.number)
+        for installation in listed
     }

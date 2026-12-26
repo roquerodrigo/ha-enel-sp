@@ -1,6 +1,7 @@
 """Coordinator que consulta as contas no portal."""
 
 import asyncio
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -48,6 +49,7 @@ class EnelSpPortalCoordinator(DataUpdateCoordinator["EnelSpPayload"]):
         self._client = client
         self._snapshot_store = snapshot_store
         self._first_failure_at: datetime | None = None
+        self._installation_failures: dict[str, datetime] = {}
 
     async def _async_update_data(self) -> EnelSpPayload:
         """Busca os dados no portal, absorvendo indisponibilidades na tolerância."""
@@ -88,28 +90,67 @@ class EnelSpPortalCoordinator(DataUpdateCoordinator["EnelSpPayload"]):
         )
 
     async def _fetch_payload(self) -> EnelSpPayload:
-        """Carrega a conta do cliente e as contas das instalações que ele mantém."""
+        """
+        Carrega a conta do cliente e as contas das instalações que ele mantém.
+
+        A falha de uma instalação só atinge ela. Quando todas falham, a falha é do
+        portal.
+        """
         account = await self._client.async_get_account()
-        installations = await asyncio.gather(
-            *(
-                self._fetch_installation(installation)
-                for installation in account.active_installations
-            )
+        active = account.active_installations
+        results = await asyncio.gather(
+            *(self._fetch_installation(installation) for installation in active),
+            return_exceptions=True,
         )
+        installations: dict[str, EnelSpInstallationData] = {}
+        failures: dict[str, EnelSpApiClientError] = {}
+        for installation, result in zip(active, results, strict=True):
+            if isinstance(result, EnelSpInstallationData):
+                installations[installation.number] = result
+            elif isinstance(result, EnelSpApiClientError) and not isinstance(
+                result, EnelSpApiClientAuthenticationError
+            ):
+                failures[installation.number] = result
+            else:
+                raise result
+
+        now = dt_util.utcnow()
+        self._installation_failures = {
+            number: self._installation_failures.get(number, now) for number in failures
+        }
+        if failures and not installations:
+            raise next(iter(failures.values()))
+        for number, failure in failures.items():
+            LOGGER.debug("Keeping the last known bills of an installation: %s", failure)
+            last_known = self._last_known_installation(number)
+            if (
+                last_known is not None
+                and now - self._installation_failures[number] < FAILURE_GRACE_PERIOD
+            ):
+                installations[number] = last_known
         return EnelSpPayload(
-            account=account,
-            installations={data.installation.number: data for data in installations},
-            fetched_at=dt_util.utcnow(),
+            account=account, installations=installations, fetched_at=now
         )
 
     async def _fetch_installation(
         self, installation: EnelSpInstallation
     ) -> EnelSpInstallationData:
-        """Carrega as contas e a composição delas ao mesmo tempo."""
+        """
+        Carrega as contas e a composição delas ao mesmo tempo.
+
+        Uma falha espera a outra chamada terminar, em vez de deixá-la solta ou de
+        cancelá-la: ela pode estar no meio da troca de um ``refresh_token``, que só
+        serve uma vez.
+        """
         bills, compositions = await asyncio.gather(
             self._client.async_get_bills(installation),
             self._fetch_compositions(installation),
+            return_exceptions=True,
         )
+        if isinstance(bills, BaseException):
+            raise bills
+        if isinstance(compositions, BaseException):
+            raise compositions
         return EnelSpInstallationData(
             installation=installation, bills=bills, compositions=compositions
         )
@@ -129,13 +170,21 @@ class EnelSpPortalCoordinator(DataUpdateCoordinator["EnelSpPayload"]):
             return await self._client.async_get_bill_compositions(installation)
         except EnelSpApiClientError as exception:
             LOGGER.debug("Keeping the last known bill composition: %s", exception)
-        last_known_data: EnelSpPayload | None = self.data
-        last_known_installation = (
-            last_known_data.installations.get(installation.number)
-            if last_known_data is not None
-            else None
-        )
-        return last_known_installation.compositions if last_known_installation else ()
+        last_known = self._last_known_installation(installation.number)
+        return last_known.compositions if last_known else ()
+
+    def _last_known_installation(self, number: str) -> EnelSpInstallationData | None:
+        """
+        Retorna a instalação do payload anterior, com o instante em que foi obtida.
+
+        Sem esse instante, a última consulta mostraria a hora em que só as outras
+        instalações responderam.
+        """
+        previous: EnelSpPayload | None = self.data
+        data = previous.installations.get(number) if previous is not None else None
+        if previous is None or data is None:
+            return None
+        return replace(data, fetched_at=data.fetched_at or previous.fetched_at)
 
     def _handle_failure(self, exception: EnelSpApiClientError) -> EnelSpPayload:
         """

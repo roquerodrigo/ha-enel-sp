@@ -368,7 +368,7 @@ class EnelSpApiClient:
 
     async def _async_load_account(self) -> EnelSpAccount:
         """Lê o cadastro do cliente, com as instalações e a bandeira tarifária."""
-        body = await self._async_call_service(
+        answer = await self._async_call_service(
             gateway="exp-portalsp-pro",
             path="getloginv2",
             functionality="getloginv2",
@@ -376,9 +376,10 @@ class EnelSpApiClient:
                 "I_ENELID": self._tokens.enel_id,
                 "I_BANDEIRA": _REQUESTED_FLAG,
             },
-            what="the account",
         )
-        return parse_account(self._tokens.enel_id, body)
+        return parse_account(
+            self._tokens.enel_id, parse_service_body(answer, "the account")
+        )
 
     async def _async_fetch_bills(
         self, installation: EnelSpInstallation
@@ -391,7 +392,7 @@ class EnelSpApiClient:
         chamada antes, o histórico para no dia em que o cliente abriu o portal pela
         última vez e as contas novas nunca aparecem.
         """
-        await self._async_call_service(
+        answer = await self._async_call_service(
             gateway="exp-portalsp-pro",
             path="showBills",
             functionality="showbills",
@@ -401,9 +402,9 @@ class EnelSpApiClient:
                 "I_ANLAGE": installation.number,
                 **_installation_keys(installation),
             },
-            what="the bills",
         )
-        body = await self._async_call_service(
+        parse_service_body(answer, "the bills", is_required=False)
+        answer = await self._async_call_service(
             gateway="exp-portalsp-pro",
             path="usagehistory",
             functionality="usagehistory",
@@ -412,22 +413,22 @@ class EnelSpApiClient:
                 "I_SSO_GUID": "GUID",
                 **_installation_keys(installation),
             },
-            what="the usage history",
         )
-        return parse_bills(body)
+        return parse_bills(parse_service_body(answer, "the usage history"))
 
     async def _async_fetch_bill_compositions(
         self, installation: EnelSpInstallation
     ) -> tuple[EnelSpBillComposition, ...]:
         """Chama o serviço de composição das contas para uma instalação."""
-        body = await self._async_call_service(
+        answer = await self._async_call_service(
             gateway="exp-portalweb-pro",
             path="validatecomposicaofatura",
             functionality="getIndicadores",
             request_body={"I_COD_SERV": "HF", **_installation_keys(installation)},
-            what="the bill composition",
         )
-        return parse_bill_compositions(body)
+        return parse_bill_compositions(
+            parse_service_body(answer, "the bill composition")
+        )
 
     async def _async_call_service(
         self,
@@ -436,9 +437,8 @@ class EnelSpApiClient:
         path: str,
         functionality: str,
         request_body: JsonObject,
-        what: str,
-    ) -> JsonObject:
-        """Chama um serviço apoiado no SAP e retorna o corpo da resposta de sucesso."""
+    ) -> str:
+        """Chama um serviço apoiado no SAP e retorna o texto da resposta."""
         request_id = str(uuid4())
         payload: JsonObject = {
             "Header": {
@@ -460,7 +460,7 @@ class EnelSpApiClient:
             },
             rejection_statuses=_EXPIRED_SERVICES_TOKEN_STATUSES,
         )
-        return parse_service_body(reply.text, what)
+        return reply.text
 
     async def _async_request(
         self,

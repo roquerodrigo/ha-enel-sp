@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -232,6 +233,111 @@ async def test_update_data_fetches_bills_and_compositions_concurrently(hass):
     payload = await coord._async_update_data()
     assert sorted(started) == ["bills", "compositions"]
     assert payload.installations[ACTIVE_INSTALLATION.number].bills == BILLS
+
+
+SECOND_INSTALLATION = replace(
+    ACTIVE_INSTALLATION, number="0123456780", nickname="Praia"
+)
+
+
+def _bills_failing_for(number: str, error: Exception):
+    async def _bills(installation):
+        if installation.number == number:
+            raise error
+        return BILLS
+
+    return _bills
+
+
+@pytest.fixture
+def two_installations(mock_api_client):
+    mock_api_client.async_get_account.return_value = replace(
+        ACCOUNT, installations=(ACTIVE_INSTALLATION, SECOND_INSTALLATION)
+    )
+    return mock_api_client
+
+
+async def test_a_failing_installation_spares_the_others(
+    hass, two_installations, setup_integration, freezer
+):
+    coord = setup_integration.runtime_data.coordinator
+    fetched_at = coord.data.fetched_at
+    two_installations.async_get_bills.side_effect = _bills_failing_for(
+        SECOND_INSTALLATION.number, EnelSpApiClientError("down")
+    )
+    freezer.tick(timedelta(hours=1))
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.praia_bill_amount").state == "290.7"
+    outdated = hass.states.get("sensor.praia_last_portal_query").state
+    assert outdated == fetched_at.isoformat(timespec="seconds")
+    assert hass.states.get("sensor.casa_last_portal_query").state > outdated
+
+    freezer.tick(FAILURE_GRACE_PERIOD)
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.praia_bill_amount").state == "unavailable"
+    assert hass.states.get("sensor.casa_bill_amount").state == "290.7"
+
+    two_installations.async_get_bills.side_effect = None
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.praia_bill_amount").state == "290.7"
+
+
+async def test_a_recovered_installation_gets_a_new_grace_period(
+    hass, two_installations, setup_integration, freezer
+):
+    coord = setup_integration.runtime_data.coordinator
+    failing = _bills_failing_for(
+        SECOND_INSTALLATION.number, EnelSpApiClientError("down")
+    )
+    for side_effect in (failing, None, failing):
+        two_installations.async_get_bills.side_effect = side_effect
+        await coord.async_refresh()
+        freezer.tick(FAILURE_GRACE_PERIOD / 2)
+    await coord.async_refresh()
+    assert SECOND_INSTALLATION.number in coord.data.installations
+
+
+async def test_a_failing_installation_does_not_block_the_first_setup(
+    recorder_mock, hass, config_entry, two_installations
+):
+    two_installations.async_get_bills.side_effect = _bills_failing_for(
+        SECOND_INSTALLATION.number, EnelSpApiClientError("down")
+    )
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.casa_bill_amount").state == "290.7"
+    assert hass.states.get("sensor.praia_bill_amount") is None
+
+
+async def test_rejected_credentials_of_one_installation_start_the_reauth(hass):
+    coord, client = _make_coordinator(hass)
+    client.async_get_account.return_value = replace(
+        ACCOUNT, installations=(ACTIVE_INSTALLATION, SECOND_INSTALLATION)
+    )
+    client.async_get_bills.side_effect = _bills_failing_for(
+        SECOND_INSTALLATION.number, EnelSpApiClientAuthenticationError("no")
+    )
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coord._async_update_data()
+
+
+async def test_a_failure_waits_for_the_other_calls(hass):
+    coord, client = _make_coordinator(hass)
+    finished = []
+
+    async def _slow_compositions(_installation):
+        await asyncio.sleep(0.01)
+        finished.append(True)
+        return COMPOSITIONS
+
+    client.async_get_bills.side_effect = EnelSpApiClientError("down")
+    client.async_get_bill_compositions.side_effect = _slow_compositions
+    with pytest.raises(UpdateFailed):
+        await coord._async_update_data()
+    assert finished == [True]
 
 
 async def test_the_poll_after_a_failure_recovers_without_a_reload(
