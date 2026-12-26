@@ -4,7 +4,7 @@ import re
 from typing import TYPE_CHECKING
 
 from ...models import EnelSpBillComposition
-from .json_values import read_number, read_text
+from .json_values import read_charge, read_text
 from .rows import parse_rows
 
 if TYPE_CHECKING:
@@ -33,11 +33,11 @@ def _parse_composition(row: JsonObject) -> EnelSpBillComposition | None:
     return EnelSpBillComposition(
         year=int(period.group(2)),
         month=int(period.group(1)),
-        energy=read_number(row.get("ENERGIA")),
-        distribution=read_number(row.get("DISTRIBUICAO")),
-        transmission=read_number(row.get("TRANSMISSAO")),
-        sector_charges=read_number(row.get("ENCARGOS")),
-        losses=read_number(row.get("PERDAS")),
-        taxes=read_number(row.get("TRIBUTOS")),
-        other_items=read_number(row.get("DEMAIS_ITENS")),
+        energy=read_charge(row.get("ENERGIA")),
+        distribution=read_charge(row.get("DISTRIBUICAO")),
+        transmission=read_charge(row.get("TRANSMISSAO")),
+        sector_charges=read_charge(row.get("ENCARGOS")),
+        losses=read_charge(row.get("PERDAS")),
+        taxes=read_charge(row.get("TRIBUTOS")),
+        other_items=read_charge(row.get("DEMAIS_ITENS")),
     )

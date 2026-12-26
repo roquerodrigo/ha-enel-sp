@@ -34,3 +34,16 @@ def test_an_unreadable_part_is_none_and_leaves_the_supply_amount_unknown():
 def test_an_unknown_format_is_an_error():
     with pytest.raises(EnelSpApiClientError, match="the bill composition"):
         parse_bill_compositions({"ET_COMPOSICAO": [{**ROW, "BILLING_PERIOD": "x"}]})
+
+
+@pytest.mark.parametrize("column", sorted(ROW.keys() - {"BILLING_PERIOD"}))
+@pytest.mark.parametrize("value", [None, ""])
+def test_a_blank_part_was_not_charged(column, value):
+    [composition] = parse_bill_compositions({"ET_COMPOSICAO": [{**ROW, column: value}]})
+    charged = sum(
+        item
+        for key, item in ROW.items()
+        if key not in {"BILLING_PERIOD", "DEMAIS_ITENS", column}
+    )
+    assert composition.supply_amount == pytest.approx(charged)
+    assert composition.other_items == (0 if column == "DEMAIS_ITENS" else 0.29)

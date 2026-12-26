@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from ...const import LOGGER
 from ...models import EnelSpBill
-from .json_values import read_number, read_text
+from .json_values import read_charge, read_number, read_text
 from .rows import parse_rows
 
 if TYPE_CHECKING:
@@ -43,10 +43,10 @@ def _parse_bill(row: JsonObject) -> EnelSpBill | None:
         due_date=_parse_date(row.get("VENCIMENTO")),
         status_text=read_text(row.get("STATUS")),
         meter_reading=read_number(row.get("VALOR_LEIT_PER1")),
-        icms=read_number(row.get("VALOR_ICMS_FAT"), 2),
-        icms_rate=read_number(row.get("VALOR_ICMS")),
+        icms=read_charge(row.get("VALOR_ICMS_FAT"), 2),
+        icms_rate=read_charge(row.get("VALOR_ICMS")),
         energy_amount=read_number(row.get("VALOR_DIAS_FAT"), 2),
-        taxes=read_number(row.get("VALOR_IMPO"), 2),
+        taxes=read_charge(row.get("VALOR_IMPO"), 2),
         interest=read_number(row.get("VALOR_JUROS"), 2),
     )
 

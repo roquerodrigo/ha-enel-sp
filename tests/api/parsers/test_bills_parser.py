@@ -34,9 +34,29 @@ FIELD_BY_COLUMN = {
 }
 
 
-@pytest.mark.parametrize(("column", "field"), FIELD_BY_COLUMN.items())
+TAX_COLUMNS = {"VALOR_ICMS", "VALOR_ICMS_FAT", "VALOR_IMPO"}
+
+
+@pytest.mark.parametrize("column", sorted(TAX_COLUMNS))
+@pytest.mark.parametrize("value", [None, "", " "])
+def test_a_blank_tax_was_not_charged(column, value):
+    [bill] = parse_bills({"ET_HISTORICO": [{**ROW, column: value}]})
+    assert getattr(bill, FIELD_BY_COLUMN[column]) == 0
+    row = {key: item for key, item in ROW.items() if key != column}
+    [bill] = parse_bills({"ET_HISTORICO": [row]})
+    assert getattr(bill, FIELD_BY_COLUMN[column]) == 0
+
+
+@pytest.mark.parametrize("column", sorted(TAX_COLUMNS))
+def test_an_unreadable_tax_is_none(column):
+    [bill] = parse_bills({"ET_HISTORICO": [{**ROW, column: "n/d"}]})
+    assert getattr(bill, FIELD_BY_COLUMN[column]) is None
+
+
+@pytest.mark.parametrize("column", sorted(FIELD_BY_COLUMN.keys() - TAX_COLUMNS))
 @pytest.mark.parametrize("value", [None, "", "n/d"])
-def test_a_missing_number_is_none_and_spares_the_rest(column, field, value):
+def test_a_missing_number_is_none_and_spares_the_rest(column, value):
+    field = FIELD_BY_COLUMN[column]
     [complete] = parse_bills({"ET_HISTORICO": [ROW]})
     [bill] = parse_bills({"ET_HISTORICO": [{**ROW, column: value}]})
     assert getattr(bill, field) is None
