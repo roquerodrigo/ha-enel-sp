@@ -12,13 +12,19 @@ if TYPE_CHECKING:
     from ...models import JsonObject, JsonValue
 
 
-def parse_json_object(text: str, what: str) -> JsonObject:
-    """Interpreta um objeto JSON, nomeando no erro o que não era um."""
+def parse_json(text: str, what: str) -> JsonValue:
+    """Interpreta um documento JSON, nomeando no erro o que não era um."""
     try:
         parsed: JsonValue = json.loads(text)
     except ValueError:
         msg = f"Failed to parse {what}: the answer is not JSON"
         raise EnelSpApiClientError(msg) from None
+    return parsed
+
+
+def parse_json_object(text: str, what: str) -> JsonObject:
+    """Interpreta um objeto JSON, nomeando no erro o que não era um."""
+    parsed = parse_json(text, what)
     if not isinstance(parsed, Mapping):
         msg = f"Failed to parse {what}: unexpected shape"
         raise EnelSpApiClientError(msg)

@@ -60,8 +60,11 @@ _AUTH_FAILURE_QUERY = "authFailure"
 _APP_REDIRECT = URL(APP_REDIRECT_URI)
 _EXPIRED_SERVICES_TOKEN_STATUSES = frozenset({HTTPStatus.UNAUTHORIZED, 498})
 # O provedor recusa um refresh_token vencido com um 400 que não se distingue de
-# outras recusas.
-_REJECTED_REFRESH_TOKEN_STATUSES = frozenset(range(400, 500))
+# outras recusas. Só um pedido lento ou em excesso não diz nada sobre o token.
+_REJECTED_REFRESH_TOKEN_STATUSES = frozenset(range(400, 500)) - {
+    HTTPStatus.REQUEST_TIMEOUT,
+    HTTPStatus.TOO_MANY_REQUESTS,
+}
 _CHANNEL = "ZINT"
 _WEB_SYSTEM = "WEB"
 _REQUESTED_FLAG = "X"
@@ -202,9 +205,10 @@ class EnelSpApiClient:
         """
         Obtém um ``id_token`` novo, pelo ``refresh_token`` quando há um.
 
-        Só a recusa do provedor descarta o ``refresh_token`` e volta à senha. Numa
-        falha de rede ou do próprio provedor ele continua valendo para a próxima
-        tentativa.
+        Só a recusa do provedor descarta o ``refresh_token`` e volta à senha. Uma
+        resposta em JSON sem o ``id_token`` também é uma recusa: sem a senha, ela se
+        repetiria para sempre. Numa falha de rede ou do próprio provedor o token
+        continua valendo para a próxima tentativa.
         """
         if self._tokens.refresh_token is not None:
             try:
@@ -326,7 +330,7 @@ class EnelSpApiClient:
             )
         if tokens.id_token is None:
             msg = "Failed to obtain the user tokens: no id_token"
-            raise EnelSpApiClientError(msg)
+            raise EnelSpApiClientTokenRejectedError(msg)
         return tokens.id_token
 
     async def _async_open_services_session(self, id_token: str) -> None:

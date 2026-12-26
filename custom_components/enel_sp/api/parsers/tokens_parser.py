@@ -1,16 +1,22 @@
 """Parsers dos tokens da Enel."""
 
 import base64
+from collections.abc import Mapping
 
 from ..exceptions import EnelSpApiClientError
 from ..token_claims import EnelSpTokenClaims
 from ..user_tokens import EnelSpUserTokens
-from .json_values import parse_json_object, read_number, read_text
+from .json_values import parse_json, parse_json_object, read_number, read_text
 
 
 def parse_user_tokens(text: str) -> EnelSpUserTokens:
-    """Lê a resposta de ``tokenUid/Get`` e de ``refreshTokenUid/Get``."""
-    tokens = parse_json_object(text, "the user tokens")
+    """
+    Lê a resposta de ``tokenUid/Get`` e de ``refreshTokenUid/Get``.
+
+    Um JSON de outra forma é uma resposta sem tokens, como o erro do OAuth.
+    """
+    answer = parse_json(text, "the user tokens")
+    tokens = answer if isinstance(answer, Mapping) else {}
     return EnelSpUserTokens(
         id_token=read_text(tokens.get("id_token")) or None,
         refresh_token=read_text(tokens.get("refresh_token")) or None,

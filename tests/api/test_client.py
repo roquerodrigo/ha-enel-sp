@@ -216,6 +216,7 @@ class FakeEnel:
         self.valid_refresh_token: str | None = None
         self.services_token_lifetime = 3600.0
         self.rejected_services_calls = 0
+        self.rejection_status = 401
         self.id_token = ID_TOKEN
         self.account = ACCOUNT
         self.show_bills = SHOW_BILLS
@@ -291,7 +292,9 @@ class FakeEnel:
     def _service(self, body: dict):
         if self.rejected_services_calls:
             self.rejected_services_calls -= 1
-            return _response('{"message": "Token expirado."}', status=401)
+            return _response(
+                '{"message": "Token expirado."}', status=self.rejection_status
+            )
         return _response(json.dumps(body))
 
     def calls_to(self, url: str) -> list[FakeCall]:
@@ -596,7 +599,7 @@ async def test_expired_token_is_renewed_with_the_refresh_token():
     ]
 
 
-@pytest.mark.parametrize("status", [400, 401, 403])
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 422, 499])
 async def test_rejected_refresh_token_falls_back_to_the_password(status):
     fake = FakeEnel()
     _override(fake, REFRESH_URL, _response(status=status))
@@ -618,8 +621,9 @@ async def _drop_connection(_call):
         pytest.param(_drop_connection, id="connection"),
         pytest.param(AsyncMock(return_value=_response(status=500)), id="500"),
         pytest.param(AsyncMock(return_value=_response(status=503)), id="503"),
+        pytest.param(AsyncMock(return_value=_response(status=408)), id="408"),
+        pytest.param(AsyncMock(return_value=_response(status=429)), id="429"),
         pytest.param(AsyncMock(return_value=_response("<html>")), id="not-json"),
-        pytest.param(AsyncMock(return_value=_response("{}")), id="no-tokens"),
     ],
 )
 async def test_failed_renewal_keeps_the_refresh_token(failure):
@@ -654,17 +658,32 @@ async def test_failed_renewal_keeps_the_refresh_token(failure):
     assert fake.urls() == [REFRESH_URL, SERVICES_TOKEN_URL, LOGIN_URL]
 
 
-async def test_a_new_refresh_token_is_saved_even_without_an_id_token():
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"error": "invalid_grant", "error_description": "Token expired"}',
+        "{}",
+        "null",
+        "[]",
+        '{"id_token": ""}',
+        '{"refresh_token": "refresh-10"}',
+    ],
+)
+async def test_a_renewal_without_an_id_token_falls_back_to_the_password(answer):
     fake = FakeEnel()
-    _override(fake, REFRESH_URL, _response('{"refresh_token": "refresh-10"}'))
+    _override(fake, REFRESH_URL, _response(answer))
     client, saved = _client_with_tokens(fake, SAVED_EXPIRED_TOKENS)
-    with pytest.raises(EnelSpApiClientError, match="no id_token"):
-        await client.async_get_account()
-    assert [tokens.refresh_token for tokens in saved] == ["refresh-10"]
+    account = await client.async_get_account()
+    assert account.name == "Maria Silva"
+    assert len(fake.calls_to(REFRESH_URL)) == 1
+    assert len(fake.calls_to(COMMONAUTH_URL)) == 1
+    assert saved[-1].refresh_token == "refresh-1"
 
 
-async def test_rejected_services_token_is_renewed_once():
+@pytest.mark.parametrize("status", [401, 498])
+async def test_rejected_services_token_is_renewed_once(status):
     fake = FakeEnel()
+    fake.rejection_status = status
     client = _client(fake)
     await client.async_login()
     fake.rejected_services_calls = 1
@@ -976,7 +995,7 @@ async def test_transport_errors_are_communication_errors(error, cause):
         await _failing_client(error).async_login()
 
 
-@pytest.mark.parametrize("status", [403, 404, 500, 503])
+@pytest.mark.parametrize("status", [400, 403, 404, 500, 503])
 async def test_http_errors_are_communication_errors(status):
     fake = FakeEnel()
     _override(fake, AUTHORIZE_URL, _response(status=status))
