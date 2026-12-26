@@ -1,3 +1,5 @@
+from homeassistant.helpers.storage import _FileStoreIO
+
 from custom_components.enel_sp.const import DOMAIN
 from custom_components.enel_sp.models import EnelSpTokens
 from custom_components.enel_sp.storage.token_store import (
@@ -22,7 +24,7 @@ async def test_saved_tokens_round_trip(hass):
     assert await EnelSpTokenStore(hass, "eid").async_load() == TOKENS
 
 
-async def test_tokens_are_saved_per_entry_in_a_private_file(hass, hass_storage):
+async def test_tokens_are_saved_per_entry(hass, hass_storage):
     await EnelSpTokenStore(hass, "eid").async_save(TOKENS)
     assert f"{DOMAIN}.eid.tokens" in hass_storage
     assert await EnelSpTokenStore(hass, "other").async_load() is None
@@ -43,3 +45,12 @@ async def test_remove_deletes_the_saved_tokens(hass, hass_storage):
     await store.async_save(TOKENS)
     await store.async_remove()
     assert f"{DOMAIN}.eid.tokens" not in hass_storage
+
+
+async def test_the_file_is_private(hass, tmp_path, monkeypatch):
+    monkeypatch.setattr("homeassistant.helpers.storage._FileStoreIO", _FileStoreIO)
+    monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
+    await EnelSpTokenStore(hass, "eid").async_save(TOKENS)
+    file = tmp_path / ".storage" / f"{DOMAIN}.eid.tokens"
+    assert file.stat().st_mode & 0o777 == 0o600
+    assert await EnelSpTokenStore(hass, "eid").async_load() == TOKENS
