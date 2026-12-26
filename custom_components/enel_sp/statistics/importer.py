@@ -24,7 +24,7 @@ from .revision import revise_series
 from .series_row import EnelSpSeriesRow
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from homeassistant.core import HomeAssistant
 
@@ -44,7 +44,8 @@ class EnelSpStatisticsImporter:
     gráfico de estatísticas. Cada instalação recebe ``enel_sp:<number>_energy`` em kWh,
     com a leitura do medidor como estado, e ``enel_sp:<number>_cost`` em BRL, nomeadas
     com a instalação e o sensor correspondente. Cada importação confere todos os meses
-    que o portal mantém, então um mês corrigido ou publicado com atraso acerta a série.
+    que o portal mantém, então um mês corrigido ou publicado com atraso acerta a série,
+    e um ajuste que o usuário fez nas somas é mantido.
     Os metadados são enviados a cada atualização para que as séries acompanhem uma
     instalação renomeada ou uma troca de idioma.
     """
@@ -54,13 +55,18 @@ class EnelSpStatisticsImporter:
         self._hass = hass
 
     async def async_import(
-        self, installations: Iterable[EnelSpInstallationData]
+        self,
+        installations: Mapping[str, EnelSpInstallationData],
+        previous: Mapping[str, EnelSpInstallationData],
     ) -> None:
-        """Importa todas as instalações."""
-        for data in installations:
-            await self._async_import_installation(data)
+        """Importa todas as instalações; ``previous`` são as da consulta anterior."""
+        for number, data in installations.items():
+            known = previous.get(number)
+            await self._async_import_installation(data, known.bills if known else ())
 
-    async def _async_import_installation(self, data: EnelSpInstallationData) -> None:
+    async def _async_import_installation(
+        self, data: EnelSpInstallationData, previous_bills: tuple[EnelSpBill, ...]
+    ) -> None:
         """Acerta as duas séries de uma instalação com as contas dela."""
         prefix = f"{DOMAIN}:{slugify(data.installation.number)}"
         name = data.installation.name
@@ -72,6 +78,7 @@ class EnelSpStatisticsImporter:
                 unit=UnitOfEnergy.KILO_WATT_HOUR,
             ),
             _billed_energy(data.bills),
+            _billed_energy(previous_bills),
             digits=_ENERGY_DIGITS,
         )
         await self._async_import_series(
@@ -82,6 +89,7 @@ class EnelSpStatisticsImporter:
                 unit=CURRENCY_BRAZILIAN_REAL,
             ),
             _billed_cost(data.bills),
+            _billed_cost(previous_bills),
             digits=_COST_DIGITS,
         )
 
@@ -89,12 +97,13 @@ class EnelSpStatisticsImporter:
         self,
         metadata: StatisticMetaData,
         billed: Iterable[EnelSpBilledMonth],
+        previously_billed: Iterable[EnelSpBilledMonth],
         *,
         digits: int,
     ) -> None:
         """Grava só o que muda na série, e sempre os metadados dela."""
         stored = await self._async_stored_rows(metadata["statistic_id"])
-        rows = revise_series(stored, billed, digits=digits)
+        rows = revise_series(stored, billed, previously_billed, digits=digits)
         if rows:
             LOGGER.debug("Importing %d months of statistics", len(rows))
         async_add_external_statistics(

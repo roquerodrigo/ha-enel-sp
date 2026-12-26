@@ -146,8 +146,10 @@ Home Assistant:
 Cada mês fica registrado no primeiro dia do mês da conta, e os meses novos
 entram conforme as contas saem. Se a Enel corrigir uma conta ou publicar um mês
 com atraso, a série é acertada na consulta seguinte, enquanto o mês ainda
-estiver no site. Um mês sem valor fica de fora até a Enel informá-lo. Você pode
-usar as duas séries no painel de Energia ou num card **Gráfico de estatísticas**.
+estiver no site. Um ajuste que você fizer na soma de uma série é mantido enquanto
+a conta daquele mês não mudar. Um mês sem valor fica de fora até a Enel
+informá-lo. Você pode usar as duas séries no painel de Energia ou num card
+**Gráfico de estatísticas**.
 
 As séries continuam no Home Assistant se você remover a integração. Para
 apagá-las, vá em **Configurações → Ferramentas → Estatísticas**.

@@ -25,12 +25,17 @@ FEBRUARY = make_bill(2027, 2, 400.40, 140, 1500)
 
 @pytest.fixture
 def import_bills(recorder_mock, hass):
-    """Importa as contas e espera o recorder gravar."""
+    """Importa as contas, como numa nova consulta, e espera o recorder gravar."""
+    previous = {}
 
-    async def _import(*bills, installation=ACTIVE_INSTALLATION) -> None:
-        await EnelSpStatisticsImporter(hass).async_import(
-            [EnelSpInstallationData(installation=installation, bills=bills)]
-        )
+    async def _import(*bills) -> None:
+        installations = {
+            ACTIVE_INSTALLATION.number: EnelSpInstallationData(
+                installation=ACTIVE_INSTALLATION, bills=bills
+            )
+        }
+        await EnelSpStatisticsImporter(hass).async_import(installations, previous)
+        previous.update(installations)
         await async_wait_recording_done(hass)
 
     return _import
@@ -113,6 +118,62 @@ async def test_a_revised_bill_corrects_the_months_after_it(import_bills, stored_
         (180.0, 280.10),
         (300.30, 580.40),
     ]
+
+
+async def test_a_revised_consumption_with_the_same_reading_is_corrected(
+    import_bills, stored_series
+):
+    await import_bills(NOVEMBER, DECEMBER, JANUARY)
+    await import_bills(NOVEMBER, replace(DECEMBER, consumption=100), JANUARY)
+    assert await stored_series(ENERGY_ID) == [
+        (date(2026, 11, 1), 1110, 110),
+        (date(2026, 12, 1), 1230, 210),
+        (date(2027, 1, 1), 1360, 340),
+    ]
+
+
+@pytest.fixture
+def adjust_sum(recorder_mock, hass):
+    """Ajusta uma soma como as ferramentas de estatísticas do Home Assistant."""
+
+    async def _adjust(statistic_id: str, month: date, amount: float, unit: str) -> None:
+        get_instance(hass).async_adjust_statistics(
+            statistic_id, dt_util.start_of_local_day(month), amount, unit
+        )
+        await async_wait_recording_done(hass)
+
+    return _adjust
+
+
+async def test_a_sum_adjusted_by_hand_survives_the_next_imports(
+    hass, import_bills, stored_series, adjust_sum
+):
+    await import_bills(NOVEMBER, DECEMBER, JANUARY)
+    await adjust_sum(ENERGY_ID, date(2026, 12, 1), -20, "kWh")
+    await adjust_sum(COST_ID, date(2026, 12, 1), -50, "BRL")
+    energy, cost = await stored_series(ENERGY_ID), await stored_series(COST_ID)
+    assert [row[2] for row in energy] == [110, 210, 340]
+    assert [row[2] for row in cost] == pytest.approx([100.10, 250.30, 550.60])
+
+    await import_bills(NOVEMBER, DECEMBER, JANUARY)
+    assert await stored_series(ENERGY_ID) == energy
+    assert await stored_series(COST_ID) == cost
+
+    revised = replace(NOVEMBER, consumption=105, meter_reading=1105, amount=90.10)
+    await import_bills(revised, DECEMBER, JANUARY, FEBRUARY)
+    assert [row[2] for row in await stored_series(ENERGY_ID)] == [105, 205, 335, 475]
+    assert [row[2] for row in await stored_series(COST_ID)] == pytest.approx(
+        [90.10, 240.30, 540.60, 941.0]
+    )
+
+
+async def test_an_adjusted_first_month_keeps_its_offset(
+    import_bills, stored_series, adjust_sum
+):
+    await import_bills(NOVEMBER, DECEMBER)
+    await adjust_sum(ENERGY_ID, date(2026, 11, 1), 1000, "kWh")
+    await import_bills(NOVEMBER, DECEMBER, JANUARY)
+    assert [row[2] for row in await stored_series(ENERGY_ID)] == [1110, 1230, 1360]
 
 
 async def test_months_published_while_home_assistant_was_off_enter_in_order(
@@ -235,12 +296,11 @@ async def test_the_series_follow_a_renamed_installation(hass, setup_integration)
         ENERGY_ID: "Casa Bill consumption",
         COST_ID: "Casa Bill amount",
     }
+    renamed = EnelSpInstallationData(
+        installation=replace(ACTIVE_INSTALLATION, nickname="Praia"), bills=()
+    )
     await EnelSpStatisticsImporter(hass).async_import(
-        [
-            EnelSpInstallationData(
-                installation=replace(ACTIVE_INSTALLATION, nickname="Praia"), bills=()
-            )
-        ]
+        {ACTIVE_INSTALLATION.number: renamed}, {}
     )
     await async_wait_recording_done(hass)
     assert await _names() == {

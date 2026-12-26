@@ -64,8 +64,9 @@ class EnelSpPortalCoordinator(DataUpdateCoordinator["EnelSpPayload"]):
             return self._handle_failure(exception)
 
         self._first_failure_at = None
+        previous: EnelSpPayload | None = self.data
         await EnelSpStatisticsImporter(self.hass).async_import(
-            payload.installations.values()
+            payload.installations, previous.installations if previous else {}
         )
         await self._snapshot_store.async_save(payload)
         return payload
