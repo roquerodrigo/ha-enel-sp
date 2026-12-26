@@ -28,7 +28,9 @@ def import_bills(recorder_mock, hass):
     """Importa as contas, como numa nova consulta, e espera o recorder gravar."""
     previous = {}
 
-    async def _import(*bills) -> None:
+    async def _import(*bills, is_first_query=False) -> None:
+        if is_first_query:
+            previous.clear()
         installations = {
             ACTIVE_INSTALLATION.number: EnelSpInstallationData(
                 installation=ACTIVE_INSTALLATION, bills=bills
@@ -130,6 +132,20 @@ async def test_a_revised_consumption_with_the_same_reading_is_corrected(
         (date(2026, 12, 1), 1230, 210),
         (date(2027, 1, 1), 1360, 340),
     ]
+
+
+async def test_a_stored_month_that_disagrees_with_the_bill_is_corrected(
+    import_bills, stored_series
+):
+    await import_bills(NOVEMBER, DECEMBER, JANUARY)
+    revised = replace(DECEMBER, consumption=100, amount=180.0, meter_reading=1210)
+    await import_bills(NOVEMBER, revised, JANUARY, is_first_query=True)
+    assert [row[1:] for row in await stored_series(ENERGY_ID)] == [
+        (1110, 110),
+        (1210, 210),
+        (1360, 340),
+    ]
+    assert [row[2] for row in await stored_series(COST_ID)] == [100.10, 280.10, 580.40]
 
 
 @pytest.fixture

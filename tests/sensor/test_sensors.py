@@ -482,3 +482,12 @@ async def test_the_price_follows_the_month_even_while_the_portal_is_down(
     await hass.async_block_till_done()
     state = _state_by_unique_id(hass, setup_integration, "0123456789_energy_price")
     assert state.attributes["bandeira_tarifaria"] == "Verde"
+
+
+async def test_unloading_removes_every_listener(hass, setup_integration):
+    runtime_data = setup_integration.runtime_data
+    assert runtime_data.coordinator._listeners
+    assert runtime_data.tariff_coordinator._listeners
+    assert await hass.config_entries.async_unload(setup_integration.entry_id)
+    assert not runtime_data.coordinator._listeners
+    assert not runtime_data.tariff_coordinator._listeners

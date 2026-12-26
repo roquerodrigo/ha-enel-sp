@@ -1,3 +1,5 @@
+import probatio
+import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 
@@ -29,3 +31,11 @@ async def test_a_new_option_reloads_the_entry_once(
     coordinator = setup_integration.runtime_data.coordinator
     assert coordinator.update_interval.total_seconds() == 600
     mock_api_client.async_get_account.assert_awaited_once()
+
+
+async def test_the_interval_is_never_shorter_than_five_minutes(hass, setup_integration):
+    result = await hass.config_entries.options.async_init(setup_integration.entry_id)
+    schema = result["data_schema"]
+    assert schema({"scan_interval": 300}) == {"scan_interval": 300}
+    with pytest.raises(probatio.Invalid):
+        schema({"scan_interval": 299})
