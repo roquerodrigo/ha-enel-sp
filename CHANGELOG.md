@@ -1,5 +1,36 @@
 # Changelog
 
+## [2.0.0](https://github.com/roquerodrigo/ha-enel-sp/compare/v1.2.0...v2.0.0) (2026-12-26)
+
+Esta versão exige o Home Assistant 2026.12.3, mantém a sessão em falhas passageiras e corrige problemas nas estatísticas de energia.
+
+### Mudanças incompatíveis
+
+- A integração passa a exigir o Home Assistant 2026.12.3 ou mais recente; atualize o Home Assistant antes de instalar esta versão. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+
+### Melhorias
+
+- Falhas ao consultar o portal da Enel ou a ANEEL passam a ser exibidas no idioma do Home Assistant. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- Falhas temporárias que a integração consegue tolerar deixam de gerar avisos no log a cada consulta. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- Os campos dos formulários de configuração e de opções passam a ter descrições. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- Os sensores de situação da conta e de bandeira tarifária deixam de listar unknown no atributo options. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- Os sensores passam a expor o atributo icon. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- A integração passa a informar ao Home Assistant suas categorias de energia e sua conectividade em nuvem. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+
+### Correções
+
+- Quedas de rede e limites de acesso deixam de descartar a sessão salva ou de pedir a senha sem necessidade. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- Leituras, consumos e valores não informados aparecem como desconhecidos em vez de 0, evitando distorções nas estatísticas. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- Contas corrigidas ou publicadas com atraso passam a atualizar as estatísticas, preservando ajustes manuais nos meses sem alteração. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- Uma conta ilegível ou uma instalação com falha deixa de impedir a atualização das demais. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- O preço da energia passa a acompanhar a virada do mês mesmo com o portal da Enel fora do ar. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- Alterar as credenciais ou as opções passa a recarregar a integração uma única vez. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- O número da instalação deixa de aparecer no log. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- O arquivo salvo com o nome e o endereço do cliente passa a ter acesso restrito. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- Os diagnósticos podem ser baixados mesmo quando a integração não consegue iniciar. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- Dispositivos de instalações que deixaram de existir podem ser excluídos mesmo com a integração parada. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+- Uma instalação excluída que volta a aparecer no portal recupera os sensores sem recarregar a integração. ([#52](https://github.com/roquerodrigo/ha-enel-sp/pull/52))
+
 ## [1.2.0](https://github.com/roquerodrigo/ha-enel-sp/compare/v1.1.4...v1.2.0) (2026-12-19)
 
 O login com a Enel voltou a funcionar pelo fluxo do app oficial, com sessão mantida entre reinícios e novo sensor de última consulta ao portal.
