@@ -86,6 +86,7 @@ def _describe_redirect(response: EnelSpHttpResponse) -> str:
     """Resume uma resposta inesperada do provedor sem vazar a query string."""
     location = response.location
     destination = f"{location.host or ''}{location.path}" if location else "nowhere"
+
     return f"HTTP {response.status} to {destination}"
 
 
@@ -145,6 +146,7 @@ class EnelSpApiClient:
             await self._async_open_services_session(
                 await self._async_log_in_with_password()
             )
+
         return await self._async_with_services_session(self._async_load_account)
 
     async def async_get_account(self) -> EnelSpAccount:
@@ -181,7 +183,9 @@ class EnelSpApiClient:
             return await call()
         except EnelSpApiClientTokenRejectedError:
             LOGGER.debug("Services token rejected; renewing the session")
+
         await self._async_services_token(rejected=services_token)
+
         return await call()
 
     async def _async_services_token(self, *, rejected: str | None = None) -> str | None:
@@ -199,6 +203,7 @@ class EnelSpApiClient:
                 await self._async_open_services_session(
                     await self._async_renew_id_token()
                 )
+
             return self._tokens.services_token
 
     async def _async_renew_id_token(self) -> str:
@@ -218,6 +223,7 @@ class EnelSpApiClient:
                 await self._async_store_tokens(
                     replace(self._tokens, refresh_token=None)
                 )
+
         return await self._async_log_in_with_password()
 
     async def _async_log_in_with_password(self) -> str:
@@ -245,6 +251,7 @@ class EnelSpApiClient:
         if not code or authorization.get("state") != state:
             msg = "Failed to log in: the identity provider returned no valid code"
             raise EnelSpApiClientError(msg)
+
         tokens = await self._async_request_user_tokens(
             "tokenUid/Get",
             {
@@ -255,6 +262,7 @@ class EnelSpApiClient:
             },
         )
         LOGGER.debug("Logged in to the Enel identity provider")
+
         return tokens
 
     async def _async_submit_credentials(
@@ -268,6 +276,7 @@ class EnelSpApiClient:
                 f"got {_describe_redirect(landing)}"
             )
             raise EnelSpApiClientError(msg)
+
         reply = await self._async_request(
             URL(f"{ACCOUNTS_BASE_URL}/commonauth"),
             form={
@@ -280,12 +289,16 @@ class EnelSpApiClient:
         if _AUTH_FAILURE_QUERY in reply.location.query:
             msg = "Failed to log in: the identity provider rejected the credentials"
             raise EnelSpApiClientAuthenticationError(msg)
+
         for _ in range(_MAX_AUTHORIZATION_REDIRECTS):
             if _returned_to_app(reply.location):
                 return reply
+
             if reply.location.host != URL(ACCOUNTS_BASE_URL).host:
                 break
+
             reply = await self._async_request(reply.location)
+
         msg = (
             "Failed to log in: the identity provider did not return to the app, "
             f"got {_describe_redirect(reply)}"
@@ -304,6 +317,7 @@ class EnelSpApiClient:
             rejection_statuses=_REJECTED_REFRESH_TOKEN_STATUSES,
         )
         LOGGER.debug("Refreshed the Enel identity token")
+
         return id_token
 
     async def _async_request_user_tokens(
@@ -328,9 +342,11 @@ class EnelSpApiClient:
             await self._async_store_tokens(
                 replace(self._tokens, refresh_token=tokens.refresh_token)
             )
+
         if tokens.id_token is None:
             msg = "Failed to obtain the user tokens: no id_token"
             raise EnelSpApiClientTokenRejectedError(msg)
+
         return tokens.id_token
 
     async def _async_open_services_session(self, id_token: str) -> None:
@@ -339,6 +355,7 @@ class EnelSpApiClient:
         if enel_id is None:
             msg = "Failed to open the services session: the id_token names nobody"
             raise EnelSpApiClientError(msg)
+
         reply = await self._async_request(
             URL(f"{SERVICES_BASE_URL}/exp-autenticar-aux-pro/api/token"),
             body={"jwks-base64": id_token},
@@ -377,6 +394,7 @@ class EnelSpApiClient:
                 "I_BANDEIRA": _REQUESTED_FLAG,
             },
         )
+
         return parse_account(
             self._tokens.enel_id, parse_service_body(answer, "the account")
         )
@@ -388,22 +406,27 @@ class EnelSpApiClient:
         Chama o serviço de histórico de consumo para uma instalação.
 
         O ``usagehistory`` só lê uma tabela que o SAP reconstrói quando o
-        ``showBills`` é chamado, como faz a tela de contas do portal. Sem essa
-        chamada antes, o histórico para no dia em que o cliente abriu o portal pela
-        última vez e as contas novas nunca aparecem.
+        ``portalinfo`` é chamado, como faz a tela inicial do portal. Sem essa chamada
+        antes, o histórico para no dia em que o cliente abriu o portal pela última vez
+        e as contas novas nunca aparecem.
         """
         answer = await self._async_call_service(
             gateway="exp-portalsp-pro",
-            path="showBills",
-            functionality="showbills",
+            path="portalinfo",
+            functionality="portalinfo",
             request_body={
-                "I_COD_SERV": "AF",
-                "I_SSO_GUID": "",
+                "I_COD_SERV": "TC",
+                "I_SERVICOS": _REQUESTED_FLAG,
+                "I_PREFERENCIA_FULL": "",
+                "I_ALERTAS_FULL": "",
+                "I_CONTAS": _REQUESTED_FLAG,
+                "I_ENELID": self._tokens.enel_id,
                 "I_ANLAGE": installation.number,
                 **_installation_keys(installation),
             },
         )
-        parse_service_body(answer, "the bills", is_required=False)
+        parse_service_body(answer, "the portal overview", is_required=False)
+
         answer = await self._async_call_service(
             gateway="exp-portalsp-pro",
             path="usagehistory",
@@ -414,6 +437,7 @@ class EnelSpApiClient:
                 **_installation_keys(installation),
             },
         )
+
         return parse_bills(parse_service_body(answer, "the usage history"))
 
     async def _async_fetch_bill_compositions(
@@ -426,6 +450,7 @@ class EnelSpApiClient:
             functionality="getIndicadores",
             request_body={"I_COD_SERV": "HF", **_installation_keys(installation)},
         )
+
         return parse_bill_compositions(
             parse_service_body(answer, "the bill composition")
         )
@@ -460,6 +485,7 @@ class EnelSpApiClient:
             },
             rejection_statuses=_EXPIRED_SERVICES_TOKEN_STATUSES,
         )
+
         return reply.text
 
     async def _async_request(
@@ -497,9 +523,11 @@ class EnelSpApiClient:
                 if response.status in rejection_statuses:
                     msg = f"Failed to fetch {url.path}: HTTP {response.status}"
                     raise EnelSpApiClientTokenRejectedError(msg)
+
                 if response.status >= HTTPStatus.BAD_REQUEST:
                     msg = f"Failed to fetch {url.path}: HTTP {response.status}"
                     raise EnelSpApiClientCommunicationError(msg)
+
                 return EnelSpHttpResponse(
                     status=response.status,
                     location=URL(response.headers.get("Location", "")),

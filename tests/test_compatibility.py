@@ -177,7 +177,7 @@ SERVICES = {
             }
         ],
     },
-    "exp-portalsp-pro/api/showBills": {},
+    "exp-portalsp-pro/api/portalinfo": {},
     "exp-portalsp-pro/api/usagehistory": {
         "ET_HISTORICO": [
             _history_row(bill) for bill in STORED_SNAPSHOT["installations"][0]["bills"]
@@ -237,6 +237,7 @@ async def existing_entry(recorder_mock, hass, hass_storage, aneel) -> MockConfig
             "key": key,
             "data": deepcopy(data),
         }
+
     for statistic_id, name, unit_class, unit, rows in (
         (
             ENERGY_ID,
@@ -273,6 +274,7 @@ async def existing_entry(recorder_mock, hass, hass_storage, aneel) -> MockConfig
                 for month, state, total in rows
             ],
         )
+
     await async_wait_recording_done(hass)
 
     entry = MockConfigEntry(
@@ -301,6 +303,7 @@ async def existing_entry(recorder_mock, hass, hass_storage, aneel) -> MockConfig
             device_id=device.id,
             suggested_object_id=f"casa_{key}",
         )
+
     return entry
 
 
@@ -309,6 +312,7 @@ async def offline_entry(hass, existing_entry, portal_is_down):
     """A entry existente carregada só com o que está salvo."""
     await hass.config_entries.async_setup(ENTRY_ID)
     await hass.async_block_till_done(wait_background_tasks=True)
+
     return existing_entry
 
 
@@ -318,6 +322,7 @@ async def refreshed_entry(hass, existing_entry, portal_answers):
     await hass.config_entries.async_setup(ENTRY_ID)
     await hass.async_block_till_done(wait_background_tasks=True)
     await async_wait_recording_done(hass)
+
     return existing_entry
 
 
@@ -331,6 +336,7 @@ async def test_the_entry_still_loads(offline_entry):
 
 async def test_entities_keep_their_identity(hass, refreshed_entry):
     entities = er.async_entries_for_config_entry(er.async_get(hass), ENTRY_ID)
+
     assert {
         (entity.entity_id, entity.unique_id, entity.translation_key)
         for entity in entities
@@ -339,6 +345,7 @@ async def test_entities_keep_their_identity(hass, refreshed_entry):
 
 async def test_the_device_keeps_its_identity(hass, refreshed_entry):
     [device] = dr.async_entries_for_config_entry(dr.async_get(hass), ENTRY_ID)
+
     assert device.identifiers == {("enel_sp", f"{ENTRY_ID}_{NUMBER}")}
     assert device.name == "Casa"
     assert device.name_by_user == "Apartamento"
@@ -474,7 +481,9 @@ COMMON_ATTRIBUTES = {
 @pytest.mark.parametrize("key", SENSORS)
 async def test_the_saved_snapshot_gives_the_same_states(hass, offline_entry, key):
     value, attributes = EXPECTED_STATES[key]
+
     state = hass.states.get(f"sensor.casa_{key}")
+
     assert state.state == value
     assert state.attributes == COMMON_ATTRIBUTES | attributes
 
@@ -482,7 +491,9 @@ async def test_the_saved_snapshot_gives_the_same_states(hass, offline_entry, key
 @pytest.mark.parametrize("key", [key for key in SENSORS if key != "last_portal_query"])
 async def test_the_portal_answer_gives_the_same_states(hass, refreshed_entry, key):
     value, attributes = EXPECTED_STATES[key]
+
     state = hass.states.get(f"sensor.casa_{key}")
+
     assert state.state == value
     assert state.attributes == COMMON_ATTRIBUTES | attributes
 
@@ -492,7 +503,9 @@ async def test_a_flag_saved_as_unknown_is_still_read(
 ):
     hass_storage[SNAPSHOT_KEY]["data"]["account"]["tariff_flag"] = "unknown"
     await hass.config_entries.async_setup(ENTRY_ID)
+
     await hass.async_block_till_done(wait_background_tasks=True)
+
     assert hass.states.get("sensor.casa_tariff_flag").state == "unknown"
     assert hass.states.get("sensor.casa_bill_amount").state == "290.7"
 
@@ -503,6 +516,7 @@ async def test_the_saved_session_is_resumed(aioclient_mock, refreshed_entry):
         for _, url, _, headers in aioclient_mock.mock_calls
         if not str(url).startswith(ANEEL_URL)
     ]
+
     assert {url for url, _ in portal_calls} == {
         f"{SERVICES_URL}/{path}" for path in SERVICES
     }
@@ -513,13 +527,18 @@ async def test_the_saved_session_is_resumed(aioclient_mock, refreshed_entry):
 
 async def test_the_stored_files_keep_their_format(hass_storage, refreshed_entry):
     snapshot = hass_storage[SNAPSHOT_KEY]
+
     assert (snapshot["version"], snapshot["minor_version"]) == (1, 1)
+
     fetched_at = snapshot["data"].pop("fetched_at")
+
     assert dt_util.parse_datetime(fetched_at) is not None
     assert json.loads(json.dumps(snapshot["data"])) == {
         key: value for key, value in STORED_SNAPSHOT.items() if key != "fetched_at"
     }
+
     tokens = hass_storage[TOKENS_KEY]
+
     assert (tokens["version"], tokens["minor_version"]) == (1, 1)
     assert tokens["data"] == STORED_TOKENS
 
@@ -535,6 +554,7 @@ async def test_the_statistics_continue_the_stored_series(hass, refreshed_entry):
         None,
         {"state", "sum"},
     )
+
     assert {
         statistic_id: [
             (
@@ -563,6 +583,7 @@ async def test_the_statistics_keep_their_metadata(hass, refreshed_entry):
     metadata = await get_instance(hass).async_add_executor_job(
         list_statistic_ids, hass, {ENERGY_ID, COST_ID}
     )
+
     assert {
         (
             item["statistic_id"],
@@ -606,7 +627,9 @@ async def test_a_session_saved_expired_renews_with_the_refresh_token(
     aioclient_mock.post(refresh_url, status=503)
     await hass.config_entries.async_setup(ENTRY_ID)
     await hass.async_block_till_done(wait_background_tasks=True)
+
     [body] = [
         data for _, url, data, _ in aioclient_mock.mock_calls if str(url) == refresh_url
     ]
+
     assert body["refresh_token"] == "stored-refresh-token"
