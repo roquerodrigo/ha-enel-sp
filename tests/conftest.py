@@ -66,6 +66,7 @@ def make_bill(
         energy_amount=0.0,
         taxes=25.32,
         interest=0.0,
+        processed_on=date(2026, 9, 1),
     )
 
 
@@ -223,6 +224,7 @@ def config_entry(hass) -> MockConfigEntry:
         unique_id=UNIQUE_ID,
     )
     entry.add_to_hass(hass)
+
     return entry
 
 

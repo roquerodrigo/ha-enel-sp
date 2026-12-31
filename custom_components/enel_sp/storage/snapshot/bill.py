@@ -1,10 +1,10 @@
 """Formato salvo de uma conta."""
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 
 class EnelSpStoredBill(TypedDict):
-    """Conta como fica em disco, com a data em ISO 8601."""
+    """Conta como fica em disco, com as datas em ISO 8601."""
 
     year: int
     month: int
@@ -20,3 +20,4 @@ class EnelSpStoredBill(TypedDict):
     energy_amount: float | None
     taxes: float | None
     interest: float | None
+    processed_on: NotRequired[str | None]

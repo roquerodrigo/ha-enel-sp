@@ -24,7 +24,7 @@ async def test_setup_entry_loads_successfully(hass, setup_integration):
 async def test_setup_entry_creates_sensors_for_active_installations(
     hass, setup_integration
 ):
-    assert len(hass.states.async_all("sensor")) == 10
+    assert len(hass.states.async_all("sensor")) == 11
 
 
 async def test_setup_entry_gives_the_client_a_dedicated_session(
@@ -164,7 +164,7 @@ async def test_setup_entry_starts_from_the_saved_data_while_the_portal_is_down(
     assert entry.state == ConfigEntryState.LOADED
     assert entry.runtime_data.coordinator.data == sample_payload
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert len(hass.states.async_all("sensor")) == 10
+    assert len(hass.states.async_all("sensor")) == 11
     mock_api_client.async_get_account.assert_awaited()
 
 

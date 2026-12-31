@@ -106,6 +106,7 @@ visível se você o renomear no Home Assistant. Todas as entidades são sensores
 | Bandeira tarifária  | Verde, Amarela, Vermelha patamar 1 ou Vermelha patamar 2 | A bandeira em vigor informada pela Enel     |
 | Preço da energia    | BRL/kWh                                              | Quanto custa cada kWh consumido agora, com bandeira e tributos |
 | Última consulta ao portal | Data e hora                                    | Quando a Enel entregou os dados exibidos (fica entre os sensores de diagnóstico do dispositivo) |
+| Processamento das contas | Data e hora                                     | O dia em que a Enel atualizou o histórico de onde saem as contas (também é um sensor de diagnóstico). A Enel só informa o dia, então a hora é sempre meia-noite |
 
 Uma leitura, um consumo ou um valor que a Enel não informa, ou uma situação que a
 integração não reconhece, aparece como desconhecido. Já um tributo ou uma parcela
@@ -126,6 +127,10 @@ Se a Enel ficar fora do ar, os sensores continuam com os últimos valores
 conhecidos por até 24 horas; a Última consulta ao portal para no momento em
 que esses valores foram obtidos, e é por ela que se percebe que os dados estão
 desatualizados.
+
+A Enel também pode responder normalmente com um histórico antigo. Nesse caso a
+Última consulta ao portal continua em dia, e o Processamento das contas fica
+parado em uma data anterior.
 
 Uma unidade consumidora nova na sua conta aparece sozinha, sem reiniciar. Uma
 que deixa de aparecer no site da Enel fica indisponível, e você pode excluir o
