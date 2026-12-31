@@ -42,6 +42,7 @@ SENSORS = (
     "bill_consumption",
     "bill_due_date",
     "bill_status",
+    "bills_processing_date",
     "energy_price",
     "last_portal_query",
     "meter_reading",
@@ -154,6 +155,7 @@ def _history_row(bill: dict) -> dict:
         "VALOR_DIAS_FAT": bill["energy_amount"],
         "VALOR_IMPO": bill["taxes"],
         "VALOR_JUROS": bill["interest"],
+        "DATA_PROC": "20260901",
     }
 
 
@@ -398,6 +400,14 @@ EXPECTED_STATES = {
             "portal_status": "Em aberto",
         },
     ),
+    "bills_processing_date": (
+        "2026-09-01T03:00:00+00:00",
+        {
+            "device_class": "timestamp",
+            "friendly_name": "Apartamento Bills processing date",
+            "icon": "mdi:calendar-sync-outline",
+        },
+    ),
     "energy_price": (
         "1.07062",
         {
@@ -478,7 +488,9 @@ COMMON_ATTRIBUTES = {
 }
 
 
-@pytest.mark.parametrize("key", SENSORS)
+@pytest.mark.parametrize(
+    "key", [key for key in SENSORS if key != "bills_processing_date"]
+)
 async def test_the_saved_snapshot_gives_the_same_states(hass, offline_entry, key):
     value, attributes = EXPECTED_STATES[key]
 
@@ -496,6 +508,14 @@ async def test_the_portal_answer_gives_the_same_states(hass, refreshed_entry, ke
 
     assert state.state == value
     assert state.attributes == COMMON_ATTRIBUTES | attributes
+
+
+async def test_a_snapshot_without_the_processing_date_is_still_read(
+    hass, offline_entry
+):
+    state = hass.states.get("sensor.casa_bills_processing_date")
+
+    assert state.state == "unknown"
 
 
 async def test_a_flag_saved_as_unknown_is_still_read(
@@ -531,8 +551,11 @@ async def test_the_stored_files_keep_their_format(hass_storage, refreshed_entry)
     assert (snapshot["version"], snapshot["minor_version"]) == (1, 1)
 
     fetched_at = snapshot["data"].pop("fetched_at")
+    [installation] = snapshot["data"]["installations"]
+    processed_on = {bill.pop("processed_on") for bill in installation["bills"]}
 
     assert dt_util.parse_datetime(fetched_at) is not None
+    assert processed_on == {"2026-09-01"}
     assert json.loads(json.dumps(snapshot["data"])) == {
         key: value for key, value in STORED_SNAPSHOT.items() if key != "fetched_at"
     }

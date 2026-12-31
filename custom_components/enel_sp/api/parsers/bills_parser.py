@@ -24,6 +24,7 @@ def parse_bills(body: JsonObject) -> tuple[EnelSpBill, ...]:
         key="BILLING_PERIOD",
         what="the usage history",
     )
+
     return tuple(sorted(bills, key=lambda bill: (bill.year, bill.month)))
 
 
@@ -32,7 +33,9 @@ def _parse_bill(row: JsonObject) -> EnelSpBill | None:
     period = _BILLING_PERIOD.match(read_text(row.get("BILLING_PERIOD")))
     if period is None:
         return None
+
     days = read_number(row.get("VALOR_DIAS"))
+
     return EnelSpBill(
         year=int(period.group(1)),
         month=int(period.group(2)),
@@ -48,6 +51,7 @@ def _parse_bill(row: JsonObject) -> EnelSpBill | None:
         energy_amount=read_number(row.get("VALOR_DIAS_FAT"), 2),
         taxes=read_charge(row.get("VALOR_IMPO"), 2),
         interest=read_number(row.get("VALOR_JUROS"), 2),
+        processed_on=_parse_date(row.get("DATA_PROC")),
     )
 
 
@@ -56,8 +60,10 @@ def _parse_date(value: JsonValue) -> date | None:
     match = _SERVICE_DATE.match(read_text(value))
     if match is None or match.group(1) == "0000":
         return None
+
     try:
         return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
     except ValueError:
         LOGGER.debug("Ignored a date that does not exist")
+
         return None

@@ -10,6 +10,7 @@ from .bill_amount_sensor import EnelSpBillAmountSensor
 from .bill_consumption_sensor import EnelSpBillConsumptionSensor
 from .bill_due_date_sensor import EnelSpBillDueDateSensor
 from .bill_status_sensor import EnelSpBillStatusSensor
+from .bills_processing_date_sensor import EnelSpBillsProcessingDateSensor
 from .energy_price_sensor import EnelSpEnergyPriceSensor
 from .last_portal_query_sensor import EnelSpLastPortalQuerySensor
 from .meter_reading_sensor import EnelSpMeterReadingSensor
@@ -41,6 +42,7 @@ async def async_setup_entry(
     @callback
     def _has_device(number: str) -> bool:
         identifier = installation_identifier(entry.entry_id, number)
+
         return (
             devices.async_get_device_by_identifier(identifier, entry.entry_id)
             is not None
@@ -81,6 +83,7 @@ def _entities_for_installation(
         EnelSpBillConsumptionSensor(coordinator, installation),
         EnelSpBillDueDateSensor(coordinator, installation),
         EnelSpBillStatusSensor(coordinator, installation),
+        EnelSpBillsProcessingDateSensor(coordinator, installation),
         EnelSpEnergyPriceSensor(coordinator, installation),
         EnelSpLastPortalQuerySensor(coordinator, installation),
         EnelSpMeterReadingSensor(coordinator, installation),

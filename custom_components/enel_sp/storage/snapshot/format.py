@@ -57,6 +57,10 @@ def _write_installation(installation: EnelSpInstallation) -> EnelSpStoredInstall
 def _write_bill(bill: EnelSpBill) -> EnelSpStoredBill:
     stored = cast("EnelSpStoredBill", asdict(bill))
     stored["due_date"] = bill.due_date.isoformat() if bill.due_date else None
+    stored["processed_on"] = (
+        bill.processed_on.isoformat() if bill.processed_on else None
+    )
+
     return stored
 
 
@@ -75,6 +79,7 @@ def read_payload(stored: EnelSpStoredPayload) -> EnelSpPayload:
         )
         for data in stored["installations"]
     )
+
     return EnelSpPayload(
         account=EnelSpAccount(
             enel_id=account["enel_id"],
@@ -94,6 +99,8 @@ def read_payload(stored: EnelSpStoredPayload) -> EnelSpPayload:
 
 def _read_bill(stored: EnelSpStoredBill) -> EnelSpBill:
     due_date = stored["due_date"]
+    processed_on = stored.get("processed_on")
+
     return EnelSpBill(
         year=stored["year"],
         month=stored["month"],
@@ -109,4 +116,5 @@ def _read_bill(stored: EnelSpStoredBill) -> EnelSpBill:
         energy_amount=stored["energy_amount"],
         taxes=stored["taxes"],
         interest=stored["interest"],
+        processed_on=date.fromisoformat(processed_on) if processed_on else None,
     )

@@ -106,6 +106,9 @@
             },
             "last_portal_query": {
                 "name": "Última consulta ao portal"
+            },
+            "bills_processing_date": {
+                "name": "Processamento das contas"
             }
         }
     },

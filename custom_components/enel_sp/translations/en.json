@@ -106,6 +106,9 @@
             },
             "last_portal_query": {
                 "name": "Last portal query"
+            },
+            "bills_processing_date": {
+                "name": "Bills processing date"
             }
         }
     },
