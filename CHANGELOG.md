@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.1.0](https://github.com/roquerodrigo/ha-enel-sp/compare/v2.0.0...v2.1.0) (2027-01-01)
+
+Contas novas passam a aparecer sem que seja preciso abrir o site ou o aplicativo da Enel, e um novo sensor mostra quando o histórico foi atualizado.
+
+### Novidades
+
+- Cada instalação ganha o sensor de diagnóstico Processamento das contas, com o dia em que a Enel atualizou o histórico, o que ajuda a identificar dados antigos. ([#54](https://github.com/roquerodrigo/ha-enel-sp/pull/54))
+
+### Correções
+
+- Contas novas não apareciam nos sensores nem no painel de Energia até que o site ou o aplicativo da Enel fosse aberto. ([#54](https://github.com/roquerodrigo/ha-enel-sp/pull/54))
+
 ## [2.0.0](https://github.com/roquerodrigo/ha-enel-sp/compare/v1.2.0...v2.0.0) (2026-12-26)
 
 Esta versão exige o Home Assistant 2026.12.3, mantém a sessão em falhas passageiras e corrige problemas nas estatísticas de energia.
